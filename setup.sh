@@ -38,6 +38,28 @@ case "${OS}:${ARCH}" in
   Darwin:x86_64) ASSET="nara-host-macos-x64" ;;
 esac
 
+extract_zip() {
+  zip_file="$1"
+  dest_dir="$2"
+  mkdir -p "${dest_dir}"
+  if command -v unzip >/dev/null 2>&1; then
+    if unzip -oq "${zip_file}" -d "${dest_dir}" >/dev/null 2>&1 && [ -f "${dest_dir}/manifest.json" ]; then
+      return 0
+    fi
+  fi
+  if command -v bsdtar >/dev/null 2>&1; then
+    if bsdtar -xf "${zip_file}" -C "${dest_dir}" >/dev/null 2>&1 && [ -f "${dest_dir}/manifest.json" ]; then
+      return 0
+    fi
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    if python3 -m zipfile -e "${zip_file}" "${dest_dir}" >/dev/null 2>&1 && [ -f "${dest_dir}/manifest.json" ]; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
 if [ -n "${ASSET}" ]; then
   TMP_BASE="${TMPDIR:-/tmp}"
   TMP_BASE="${TMP_BASE%/}"
@@ -55,22 +77,30 @@ if [ -n "${ASSET}" ]; then
     rm -f "${TMP}"
     if [ "${rc}" -eq 0 ] && [ -z "${DIR}" ]; then
       EXT_DIR="${HOME}/nara-extension"
-      if [ ! -f "${EXT_DIR}/manifest.json" ] && command -v unzip >/dev/null 2>&1; then
+      EXT_URL="https://github.com/${REPO}/releases/latest/download/nara-extension.zip"
+      if [ ! -f "${EXT_DIR}/manifest.json" ]; then
         ZIP_TMP="$(mktemp "${TMP_BASE}/nara-ext.XXXXXX")"
-        EXT_URL="https://github.com/${REPO}/releases/latest/download/nara-extension.zip"
         echo "  -> downloading Chrome extension into ${EXT_DIR}..."
         if curl -fsSL "${EXT_URL}" -o "${ZIP_TMP}" 2>/dev/null && [ -s "${ZIP_TMP}" ]; then
-          mkdir -p "${EXT_DIR}"
-          if unzip -oq "${ZIP_TMP}" -d "${EXT_DIR}" >/dev/null 2>&1; then
+          if extract_zip "${ZIP_TMP}" "${EXT_DIR}"; then
             echo "  [ok] extension ready at: ${EXT_DIR}"
+          else
+            echo "  [warn] could not extract Chrome extension automatically (no unzip/bsdtar/python3)."
           fi
+        else
+          echo "  [warn] could not download Chrome extension archive."
         fi
         rm -f "${ZIP_TMP}"
       fi
       echo ""
       echo "To finish loading Nara in Chrome:"
       echo "  1. Open chrome://extensions"
-      echo "  2. Enable Developer mode (top-right) -> Load unpacked -> select: ${EXT_DIR}"
+      if [ -f "${EXT_DIR}/manifest.json" ]; then
+        echo "  2. Enable Developer mode (top-right) -> Load unpacked -> select: ${EXT_DIR}"
+      else
+        echo "  2. Download and unzip: ${EXT_URL}"
+        echo "     Then enable Developer mode (top-right) -> Load unpacked -> select the extracted folder"
+      fi
       echo "  3. Click the puzzle icon in Chrome toolbar -> Pin Nara -> click Nara icon"
     fi
     exit "${rc}"

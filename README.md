@@ -10,36 +10,36 @@ Chrome Side Panel ↔ `nara-host` (Rust) ↔ `agy CLI` (local quota & models).
 
 ## Installation (2 Steps)
 
-Chrome does not allow terminal scripts to install unpacked extensions automatically, so you load the extension once in Chrome and run one setup command.
+Chrome does not allow terminal scripts to install unpacked extensions automatically, so you run one setup command and load the downloaded extension folder once in Chrome.
 
-### Step 1 — Load the Extension in Chrome
-1. Download [**`nara-extension.zip`**](https://github.com/antare74/nara/releases/latest/download/nara-extension.zip) and unzip it into a folder (e.g. `nara-extension`).
-   *(If you run the setup command in Step 2 first, it automatically downloads and extracts it to `~/nara-extension` on macOS/Linux or `%USERPROFILE%\nara-extension` on Windows.)*
-2. Open `chrome://extensions` in Chrome, Brave, Edge, or Chromium.
-3. Turn ON **Developer mode** (top-right toggle).
-4. Click **Load unpacked** and select the extracted `nara-extension` folder.
-5. Click the **Extensions (puzzle 🧩)** icon in Chrome's toolbar → click **Pin (📌)** next to **Nara**, then click the **Nara** icon to open the side panel.
-
-### Step 2 — Install the Local Bridge (`nara-host`) & `agy`
+### Step 1 — Run Setup (1 Command)
 *(Standalone Rust binary — no Python required.)*
 
 - **macOS & Linux:**
   ```bash
   curl -fsSL https://raw.githubusercontent.com/antare74/nara/main/setup.sh | bash
   ```
-- **Windows:**
-  Download [**`nara-host-windows-x64.exe`**](https://github.com/antare74/nara/releases/latest/download/nara-host-windows-x64.exe) and **double-click** it, or run in PowerShell:
+- **Windows (PowerShell):**
   ```powershell
   irm https://raw.githubusercontent.com/antare74/nara/main/setup.ps1 | iex
   ```
+  *(Or download [**`nara-host-windows-x64.exe`**](https://github.com/antare74/nara/releases/latest/download/nara-host-windows-x64.exe) and [**`nara-extension.zip`**](https://github.com/antare74/nara/releases/latest/download/nara-extension.zip) manually. If Windows SmartScreen warns on the unsigned `.exe`, click **More info → Run anyway**.)*
 
-Step 2 automatically:
+Step 1 automatically:
 1. Installs `nara-host` (`~/.local/bin/nara-host` or `%LOCALAPPDATA%\nara\nara-host.exe`).
-2. Installs **Antigravity CLI (`agy`)** if not already installed.
-3. Registers Chrome Native Messaging Host `com.agypanel.host` and the `browser` MCP server.
-4. Opens `agy login` if needed (supports Google personal, Google Workspace, and Enterprise SSO).
+2. Downloads and extracts the Chrome extension into `~/nara-extension` (macOS/Linux) or `%USERPROFILE%\nara-extension` (Windows).
+3. Installs **Antigravity CLI (`agy`)** if not already installed.
+4. Registers Chrome Native Messaging Host `com.agypanel.host` and the `browser` MCP server.
+5. Opens `agy login` if needed (supports Google personal, Google Workspace, and Enterprise SSO).
 
-Once Step 2 finishes, the Nara side panel connects automatically in a few seconds.
+### Step 2 — Load the Extension in Chrome (Once)
+1. Open `chrome://extensions` in Chrome, Brave, Edge, or Chromium.
+2. Turn ON **Developer mode** (top-right toggle).
+3. Click **Load unpacked** and select `~/nara-extension` (macOS/Linux) or `%USERPROFILE%\nara-extension` (Windows).
+   *(Keep this `nara-extension` folder in place — do not delete or move it after loading.)*
+4. Click the **Extensions (puzzle 🧩)** icon in Chrome's toolbar → click **Pin (📌)** next to **Nara**, then click the **Nara** icon to open the side panel.
+
+Once loaded, the Nara side panel connects to `nara-host` automatically in a few seconds.
 
 ---
 
@@ -96,6 +96,13 @@ Open `chrome://extensions`, find **Nara**, and click **Remove**.
 ```bash
 agy logout
 ```
+
+---
+
+## Troubleshooting & Updating
+
+- **Updating Nara:** Re-run the Step 1 command to update `nara-host` and `~/nara-extension` (or `%USERPROFILE%\nara-extension`), then open `chrome://extensions` and click **↻ Reload** on the **Nara** card.
+- **Setup issues / stuck check:** Click **Copy diagnostics** on the Nara setup screen (or check the log paths shown on the screen) to inspect the exact native host and `agy` state.
 
 ---
 
