@@ -254,3 +254,128 @@ pub fn run(pause_on_win: bool) -> i32 {
     pause_if_needed(pause_on_win);
     0
 }
+
+pub fn uninstall() -> i32 {
+    println!("Nara Native Host Uninstall");
+
+    #[cfg(windows)]
+    {
+        let browsers = [
+            "Google\\Chrome",
+            "Google\\Chrome Beta",
+            "Chromium",
+            "BraveSoftware\\Brave-Browser",
+            "Microsoft\\Edge",
+            "Vivaldi",
+        ];
+        for rel in browsers {
+            let reg_key = format!("HKCU\\Software\\{rel}\\NativeMessagingHosts\\{}", util::HOST_NAME);
+            let res = util::no_window(&mut Command::new("reg"))
+                .args(["delete", &reg_key, "/f"])
+                .output();
+            if res.map(|o| o.status.success()).unwrap_or(false) {
+                println!("  [ok] hapus registry -> {rel}");
+            }
+        }
+        let target = util::install_bin_path();
+        if let Some(dir) = target.parent() {
+            let manifest_path = dir.join(format!("{}.json", util::HOST_NAME));
+            if manifest_path.exists() && fs::remove_file(&manifest_path).is_ok() {
+                println!("  [ok] hapus manifest -> {}", manifest_path.display());
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        let home = util::home_dir();
+        let (base, browsers): (PathBuf, &[&str]) = if cfg!(target_os = "macos") {
+            (
+                home.join("Library").join("Application Support"),
+                &[
+                    "Google/Chrome",
+                    "Google/Chrome Beta",
+                    "Chromium",
+                    "BraveSoftware/Brave-Browser",
+                    "Microsoft Edge",
+                    "Vivaldi",
+                ],
+            )
+        } else {
+            (
+                home.join(".config"),
+                &[
+                    "google-chrome",
+                    "google-chrome-beta",
+                    "chromium",
+                    "BraveSoftware/Brave-Browser",
+                    "microsoft-edge",
+                    "vivaldi",
+                ],
+            )
+        };
+        for b in browsers {
+            let mf = base
+                .join(b)
+                .join("NativeMessagingHosts")
+                .join(format!("{}.json", util::HOST_NAME));
+            if mf.exists() && fs::remove_file(&mf).is_ok() {
+                println!("  [ok] hapus native host -> {b}");
+            }
+        }
+    }
+
+    if let Some(agy) = util::find_agy() {
+        let res = util::no_window(&mut Command::new(&agy))
+            .args(["mcp", "remove", "browser"])
+            .output();
+        if res.map(|o| o.status.success()).unwrap_or(false) {
+            println!("  [ok] hapus MCP browser dari agy");
+        }
+    }
+
+    let state = util::state_dir();
+    if state.exists() && fs::remove_dir_all(&state).is_ok() {
+        println!("  [ok] hapus cache -> {}", state.display());
+    }
+
+    let target = util::install_bin_path();
+    #[cfg(windows)]
+    {
+        if let Some(dir) = target.parent() {
+            let old = target.with_extension("exe.old");
+            if old.exists() {
+                let _ = fs::remove_file(&old);
+            }
+            if target.exists() && fs::remove_file(&target).is_err() {
+                let cmd_line = format!(
+                    "ping 127.0.0.1 -n 2 > NUL & del /F /Q \"{}\" & rmdir \"{}\" 2>NUL",
+                    target.display(),
+                    dir.display()
+                );
+                let _ = util::no_window(&mut Command::new("cmd"))
+                    .args(["/C", &cmd_line])
+                    .spawn();
+                println!("  [ok] binary akan terhapus otomatis sesudah proses selesai: {}", target.display());
+            } else {
+                if !target.exists() {
+                    println!("  [ok] hapus binary -> {}", target.display());
+                }
+                let _ = fs::remove_dir(dir);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if target.exists() && fs::remove_file(&target).is_ok() {
+            println!("  [ok] hapus binary -> {}", target.display());
+        }
+    }
+
+    println!();
+    println!("Uninstall selesai!");
+    println!("Sisa opsional:");
+    println!("  1. Hapus ekstensi di chrome://extensions -> Nara -> Remove");
+    println!("  2. Logout akun agy (jika perlu): agy logout");
+    0
+}

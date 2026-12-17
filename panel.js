@@ -779,13 +779,13 @@ function renderGate(c = connState) {
   const oneShot = c.reason === "need_login"
     ? {
       title: "Login akun Antigravity (1 perintah)",
-      note: "Jalankan di terminal/PowerShell, pilih Continue with Google. Panel ini otomatis tersambung begitu login selesai.",
+      note: "Jalankan di terminal/PowerShell, pilih Google atau Enterprise SSO. Panel ini otomatis tersambung begitu login selesai.",
       cmd: "agy login",
     }
     : gateOs === "win"
       ? {
         title: "Install otomatis (tanpa Python)",
-        note: "Download lalu double-click. Otomatis install agy, daftar host Chrome, & buka login Google (tanpa Python).",
+        note: "Download lalu double-click. Otomatis install agy, daftar host Chrome, & buka login Google / Enterprise SSO (tanpa Python).",
         dlText: "⬇ Download nara-host.exe",
         dlUrl: "https://github.com/antare74/nara/releases/latest/download/nara-host-windows-x64.exe",
         cmdLabel: "Atau salin 1 perintah PowerShell:",
@@ -871,7 +871,7 @@ function renderGate(c = connState) {
   const steps = div("gate-steps");
   steps.append(
     makeStep(1, "Pasang Antigravity CLI (agy)", gateOs === "win" ? "Jalankan di PowerShell." : gateOs === "mac" ? "Pilih salah satu (curl atau Homebrew)." : "Jalankan di terminal.", installCmds, step1Done),
-    makeStep(2, "Login akun Antigravity (pakai kuota kamu)", "Jalankan sekali, pilih Continue with Google.", ["agy login"], false),
+    makeStep(2, "Login akun Antigravity (pakai kuota kamu)", "Jalankan sekali, pilih Google atau Enterprise SSO.", ["agy login"], false),
     makeStep(3, "Daftarkan jembatan Chrome (dari folder repo)", "Jalankan dari folder ekstensi Nara.", setupCmd, step3Done)
   );
   manual.append(manualSum, steps);

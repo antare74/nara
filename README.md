@@ -39,9 +39,56 @@ What `nara-host setup` does automatically:
 2. Installs **Antigravity CLI (`agy`)** if not already installed.
 3. Registers the `com.agypanel.host` Chrome Native Messaging Host manifest/registry entry.
 4. Registers the `browser` MCP server with `agy` so terminal `agy` sessions can control Chrome too.
-5. Opens `agy login` if you are not signed in yet.
+5. Opens `agy login` if you are not signed in yet (supports Google accounts, Google Workspace, and Enterprise SSO).
 
 The Nara side panel checks automatically every few seconds and unlocks as soon as setup finishes.
+
+## Uninstall
+
+### 1. Remove the Chrome Extension
+Open `chrome://extensions`, find **Nara**, and click **Remove**.
+
+### 2. Remove Native Host & Cache (1 Command)
+
+- **Windows (PowerShell):**
+  ```powershell
+  & "$env:LOCALAPPDATA\nara\nara-host.exe" uninstall
+  ```
+- **macOS & Linux:**
+  ```bash
+  ~/.local/bin/nara-host uninstall
+  ```
+
+This removes the Chrome/Edge/Brave Native Messaging Host registration, clears `nara-host` and its cache directory, and unregisters the `browser` MCP server from `agy`.
+
+### Manual Uninstall (if needed)
+
+- **Windows (PowerShell):**
+  ```powershell
+  "Google\Chrome", "Google\Chrome Beta", "Chromium", "BraveSoftware\Brave-Browser", "Microsoft\Edge", "Vivaldi" | ForEach-Object {
+    reg delete "HKCU\Software\$_\NativeMessagingHosts\com.agypanel.host" /f 2>$null
+  }
+  agy mcp remove browser 2>$null
+  Remove-Item -Recurse -Force "$env:LOCALAPPDATA\nara", "$env:LOCALAPPDATA\agy-panel" -ErrorAction SilentlyContinue
+  ```
+- **macOS:**
+  ```bash
+  rm -f ~/Library/Application\ Support/{Google/Chrome,Google/Chrome\ Beta,Chromium,BraveSoftware/Brave-Browser,Microsoft\ Edge,Vivaldi}/NativeMessagingHosts/com.agypanel.host.json
+  agy mcp remove browser || true
+  rm -rf ~/.local/bin/nara-host ~/.cache/agy-panel
+  ```
+- **Linux:**
+  ```bash
+  rm -f ~/.config/{google-chrome,google-chrome-beta,chromium,BraveSoftware/Brave-Browser,microsoft-edge,vivaldi}/NativeMessagingHosts/com.agypanel.host.json
+  agy mcp remove browser || true
+  rm -rf ~/.local/bin/nara-host ~/.cache/agy-panel
+  ```
+
+### Optional: Sign Out of `agy`
+If you also want to sign out your Antigravity CLI session:
+```bash
+agy logout
+```
 
 ## Building from Source (Rust)
 

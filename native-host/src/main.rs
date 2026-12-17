@@ -10,7 +10,7 @@ use std::process;
 
 fn print_help() {
     println!(
-        "nara-host {}\n\nUsage:\n  nara-host           Setup interaktif (atau native host saat dipanggil Chrome)\n  nara-host setup     Pasang native host, install agy jika belum ada, & cek login\n  nara-host mcp       Jalankan server MCP browser (dipanggil agy)\n  nara-host host      Jalankan Chrome Native Messaging host\n  nara-host --version Tampilkan versi",
+        "nara-host {}\n\nUsage:\n  nara-host             Setup interaktif (atau native host saat dipanggil Chrome)\n  nara-host setup       Pasang native host, install agy jika belum ada, & cek login\n  nara-host uninstall   Hapus native host, cache, & MCP browser\n  nara-host mcp         Jalankan server MCP browser (dipanggil agy)\n  nara-host host        Jalankan Chrome Native Messaging host\n  nara-host --version   Tampilkan versi",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -19,6 +19,7 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     let code = match args.get(1).map(|s| s.as_str()) {
         Some("setup") => setup::run(false),
+        Some("uninstall") => setup::uninstall(),
         Some("mcp") => mcp::run(),
         Some("host") => host::run(),
         Some("--version") | Some("-V") => {
@@ -49,14 +50,16 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::net::{SocketAddr, TcpStream};
     use std::sync::mpsc;
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::Duration;
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = env::temp_dir().join(format!("nara-test-{tag}-{}-{nanos}", process::id()));
+        let base = if cfg!(unix) && std::path::Path::new("/tmp").is_dir() {
+            std::path::PathBuf::from("/tmp")
+        } else {
+            env::temp_dir()
+        };
+        let dir = base.join(format!("nt-{tag}-{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
     }
