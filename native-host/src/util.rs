@@ -1,4 +1,5 @@
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -89,14 +90,11 @@ fn is_executable(p: &Path) -> bool {
     p.is_file()
 }
 
-pub fn find_agy() -> Option<PathBuf> {
-    let mut dirs: Vec<PathBuf> = env::var_os("PATH")
-        .map(|v| env::split_paths(&v).collect())
-        .unwrap_or_default();
-
+fn extra_bin_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let home = home_dir();
     #[cfg(windows)]
     {
-        let home = home_dir();
         let local = local_app_data();
         dirs.extend([
             home.join(".local").join("bin"),
@@ -105,46 +103,61 @@ pub fn find_agy() -> Option<PathBuf> {
             local.join("antigravity-cli").join("bin"),
             local.join("Microsoft").join("WinGet").join("Links"),
         ]);
-        let names = ["agy.exe", "agy.cmd", "agy.bat", "agy"];
-        for d in dirs {
-            if d.as_os_str().is_empty() {
-                continue;
-            }
-            for n in names {
-                let cand = d.join(n);
-                if is_executable(&cand) {
-                    return Some(cand);
-                }
-            }
-        }
-        None
     }
-
     #[cfg(not(windows))]
     {
-        let home = home_dir();
         dirs.extend([
             home.join(".local").join("bin"),
             home.join(".gemini").join("antigravity-cli").join("bin"),
             PathBuf::from("/opt/homebrew/bin"),
             PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/Applications/Antigravity.app/Contents/Resources/app/bin"),
         ]);
-        for d in dirs {
-            if d.as_os_str().is_empty() {
-                continue;
-            }
-            let cand = d.join("agy");
+    }
+    dirs
+}
+
+pub fn enriched_path() -> OsString {
+    let mut dirs: Vec<PathBuf> = env::var_os("PATH")
+        .map(|v| env::split_paths(&v).collect())
+        .unwrap_or_default();
+    for d in extra_bin_dirs() {
+        if !d.as_os_str().is_empty() && !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    env::join_paths(dirs).unwrap_or_else(|_| env::var_os("PATH").unwrap_or_default())
+}
+
+pub fn find_agy() -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = env::var_os("PATH")
+        .map(|v| env::split_paths(&v).collect())
+        .unwrap_or_default();
+    dirs.extend(extra_bin_dirs());
+
+    #[cfg(windows)]
+    let names = ["agy.exe", "agy.cmd", "agy.bat", "agy"];
+    #[cfg(not(windows))]
+    let names = ["agy"];
+
+    for d in dirs {
+        if d.as_os_str().is_empty() {
+            continue;
+        }
+        for n in names {
+            let cand = d.join(n);
             if is_executable(&cand) {
                 return Some(cand);
             }
         }
-        None
     }
+    None
 }
 
 pub fn check_login(agy: &Path) -> bool {
     let mut cmd = Command::new(agy);
     cmd.args(["login", "--status"])
+        .env("PATH", enriched_path())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     no_window(&mut cmd);

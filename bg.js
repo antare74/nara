@@ -154,6 +154,14 @@ function chunkId(u, kind) {
   return activeMsgId;
 }
 
+function withTimeout(promise, ms, label) {
+  let id;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { id = setTimeout(() => reject(new Error(label)), ms); }),
+  ]).finally(() => clearTimeout(id));
+}
+
 function classifyErr(msg = "") {
   if (hostStatus?.code === "no_agy") return "no_agy";
   if (hostStatus?.code === "need_login") return "need_login";
@@ -163,20 +171,50 @@ function classifyErr(msg = "") {
 }
 
 // ---------- native host + ACP ----------
+function resetPort() {
+  if (port) {
+    try { port.disconnect(); } catch {}
+  }
+  port = ready = inited = sessionId = null;
+}
+
 function connect({ silent = false } = {}) {
   if (ready) return ready;
   hostStatus = null;
   if (!silent) setConn({ state: "checking", reason: null, detail: "" });
   ready = new Promise((resolve, reject) => {
-    port = chrome.runtime.connectNative(HOST);
-    port.onMessage.addListener((m) => {
-      if (m.t === "ready") resolve(m);
-      else if (m.t === "status") hostStatus = m;
-      else if (m.t === "acp") onAcp(m.msg);
-      else if (m.t === "tool") onTool(m);
-      else if (m.t === "error") emit({ type: "error", text: m.text });
+    const p = chrome.runtime.connectNative(HOST);
+    port = p;
+    let settled = false;
+    const failStartup = (detail) => {
+      if (port === p) resetPort();
+      for (const r of pending.values()) r({ error: { message: detail } });
+      pending.clear();
+      if (busy) setBusy(false);
+      if (!settled) { settled = true; reject(new Error(detail)); }
+    };
+    p.onMessage.addListener((m) => {
+      if (port !== p) return;
+      if (m.t === "ready") {
+        if (!settled) { settled = true; resolve(m); }
+      } else if (m.t === "status") {
+        hostStatus = m;
+      } else if (m.t === "acp") {
+        onAcp(m.msg);
+      } else if (m.t === "tool") {
+        onTool(m);
+      } else if (m.t === "error") {
+        hostStatus = { code: "error", text: m.text };
+        if (!sessionId) {
+          setConn({ state: "blocked", reason: classifyErr(m.text), detail: m.text }, true);
+          failStartup(m.text);
+        } else {
+          emit({ type: "error", text: m.text });
+        }
+      }
     });
-    port.onDisconnect.addListener(() => {
+    p.onDisconnect.addListener(() => {
+      if (port !== p) return;
       const err = chrome.runtime.lastError?.message || "Native host disconnected.";
       const reason = classifyErr(err);
       const detail = hostStatus?.text || err;
@@ -184,11 +222,7 @@ function connect({ silent = false } = {}) {
       if (!silent && history.length > 0) {
         emit({ type: "error", text: reason === "no_host" ? "Native host is not registered. Run nara-host setup (or setup.sh / setup.ps1)." : detail, reconnect: true });
       }
-      reject(new Error(detail));
-      for (const r of pending.values()) r({ error: { message: detail } });
-      pending.clear();
-      port = ready = inited = sessionId = null;
-      if (busy) setBusy(false);
+      failStartup(detail);
     });
   });
   return ready;
@@ -205,10 +239,15 @@ function rpc(method, params) {
 }
 
 function init({ silent = false } = {}) {
-  inited ||= connect({ silent }).then(async (h) => {
-    mcpCfg = h;
-    await rpc("initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "agy-panel", version: "0.4.0" } });
-  });
+  inited ||= withTimeout(connect({ silent }), 15000, "Timed out waiting for Nara native host.")
+    .then(async (h) => {
+      mcpCfg = h;
+      await withTimeout(
+        rpc("initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "agy-panel", version: "0.9.2" } }),
+        15000,
+        "Timed out initializing Antigravity CLI (agy)."
+      );
+    });
   return inited;
 }
 
@@ -230,23 +269,30 @@ async function applyCfg(sid, configOptions) {
   emitCfg();
 }
 
-let creating = null;   // sesi yang lagi dibikin, biar buka panel + kirim pesan gak bikin 2 sesi
+let creating = null;
 async function ensureSession({ silent = false } = {}) {
   if (sessionId) return sessionId;
   return (creating ||= (async () => {
     if (!silent) setConn({ state: "checking", reason: null, detail: "" });
     try {
       await init({ silent });
-      const r = await rpc("session/new", {
-        cwd: mcpCfg.cwd, mcpServers: []   /* server "browser" global, didaftarin native host */,
-        systemPrompt: { mode: "append", content: [{ type: "text", text: SYSTEM }] },
-      });
+      const r = await withTimeout(
+        rpc("session/new", {
+          cwd: mcpCfg.cwd, mcpServers: []   /* server "browser" global, didaftarin native host */,
+          systemPrompt: { mode: "append", content: [{ type: "text", text: SYSTEM }] },
+        }),
+        20000,
+        "Timed out starting an agy session."
+      );
       sessionId = r.sessionId;
       await applyCfg(sessionId, r.configOptions);
       setConn({ state: "ready", reason: null, detail: "" }, true);
       return sessionId;
     } catch (e) {
-      setConn({ state: "blocked", reason: classifyErr(e.message), detail: e.message });
+      resetPort();
+      for (const r of pending.values()) r({ error: { message: e.message } });
+      pending.clear();
+      setConn({ state: "blocked", reason: classifyErr(e.message), detail: e.message }, true);
       throw e;
     }
   })().finally(() => (creating = null)));
@@ -495,10 +541,8 @@ chrome.runtime.onConnect.addListener((p) => {
       case "new": reset(); emitCfg(); break;
       case "reconnect":
         if (m.silent && (conn.state === "ready" || creating)) break;
-        if (port) {
-          try { port.disconnect(); } catch {}
-        }
-        port = ready = inited = sessionId = creating = hostStatus = null;
+        resetPort();
+        creating = hostStatus = null;
         ensureSession({ silent: !!m.silent }).catch(() => {});
         break;
       case "sessions": listSessions(p); break;

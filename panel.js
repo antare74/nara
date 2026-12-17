@@ -1,12 +1,43 @@
 const $ = (id) => document.getElementById(id);
 const log = $("log"), input = $("input"), form = $("form");
-const port = chrome.runtime.connect({ name: "panel" });
+let port = null;
+function onPortMessage(m) {
+  if (m.type === "replay") {
+    replaying = true;
+    m.events.forEach(onEvent);
+    replaying = false;
+    flushMd();
+    setBusy(m.busy);
+    log.scrollTop = log.scrollHeight;
+    updateJump();
+  } else {
+    onEvent(m);
+  }
+}
 function sendPanelState() {
+  if (!port) return;
   try {
     port.postMessage({ type: "panel_state", visible: !document.hidden, focused: document.hasFocus() });
   } catch {}
 }
-sendPanelState();
+function ensurePort() {
+  if (port) return port;
+  const p = chrome.runtime.connect({ name: "panel" });
+  p.onMessage.addListener(onPortMessage);
+  p.onDisconnect.addListener(() => { if (port === p) port = null; });
+  port = p;
+  sendPanelState();
+  return p;
+}
+function postBg(msg) {
+  try {
+    ensurePort().postMessage(msg);
+  } catch {
+    port = null;
+    try { ensurePort().postMessage(msg); } catch {}
+  }
+}
+ensurePort();
 window.addEventListener("focus", sendPanelState);
 window.addEventListener("blur", sendPanelState);
 document.addEventListener("visibilitychange", sendPanelState);
@@ -535,7 +566,7 @@ function onEvent(ev) {
         b.type = "button";
         b.textContent = o.name;
         if (o.kind?.startsWith("allow")) b.className = "primary";
-        b.onclick = () => port.postMessage({ type: "perm", id: ev.id, optionId: o.optionId });
+        b.onclick = () => postBg({ type: "perm", id: ev.id, optionId: o.optionId });
         row.appendChild(b);
       }
       cards.set("p" + ev.id, c);
@@ -560,7 +591,7 @@ function onEvent(ev) {
       c.querySelector(".d").textContent = ev.action === "upload_file" ? `Nara wants to upload a local file to this site: ${ev.detail}`
         : ev.action === "javascript" ? "Nara wants to run JavaScript on this page."
         : "Nara wants to click, type, or scroll on this page. Switch to ⚡ Auto mode to stop asking.";
-      c.querySelectorAll("button").forEach((b) => (b.onclick = () => port.postMessage({ type: "site", id: ev.id, choice: b.dataset.c })));
+      c.querySelectorAll("button").forEach((b) => (b.onclick = () => postBg({ type: "site", id: ev.id, choice: b.dataset.c })));
       cards.set(ev.id, c);
       break;
     }
@@ -628,20 +659,6 @@ function resetUI() {
   input.focus();
 }
 
-port.onMessage.addListener((m) => {
-  if (m.type === "replay") {
-    replaying = true;
-    m.events.forEach(onEvent);
-    replaying = false;
-    flushMd();
-    setBusy(m.busy);
-    log.scrollTop = log.scrollHeight;
-    updateJump();
-  } else {
-    onEvent(m);
-  }
-});
-
 // Delegasi klik di area chat (contoh ide, salin kode, salin pesan, argumen tool, reconnect)
 log.addEventListener("click", (e) => {
   const idea = e.target.closest("[data-idea]");
@@ -672,7 +689,7 @@ log.addEventListener("click", (e) => {
   if (retry) {
     retry.disabled = true;
     retry.textContent = "Connecting…";
-    port.postMessage({ type: "reconnect" });
+    postBg({ type: "reconnect" });
     return;
   }
 
@@ -702,7 +719,7 @@ const GATE_TITLES = {
 };
 function probeGate() {
   if (connState.state === "blocked" && !document.hidden) {
-    port.postMessage({ type: "reconnect", silent: true });
+    postBg({ type: "reconnect", silent: true });
   }
 }
 function syncGatePoll() {
@@ -893,7 +910,7 @@ function renderGate(c = connState) {
   recheck.onclick = () => {
     recheck.disabled = true;
     recheck.textContent = "Checking…";
-    port.postMessage({ type: "reconnect" });
+    postBg({ type: "reconnect" });
   };
   inner.appendChild(recheck);
   gate.replaceChildren(inner);
@@ -920,7 +937,7 @@ const MODES = {
   auto: { label: "⚡ Auto", title: "Nara clicks & types automatically (still asks for sensitive actions)", next: "plan" },
   plan: { label: "📋 Plan", title: "Nara drafts a plan first and waits for your approval", next: "ask" },
 };
-$("mode").onclick = () => port.postMessage({ type: "mode", mode: (MODES[$("mode").dataset.mode] || MODES.ask).next });
+$("mode").onclick = () => postBg({ type: "mode", mode: (MODES[$("mode").dataset.mode] || MODES.ask).next });
 
 // ---------- model picker (name + description, effort buttons) ----------
 let pk = { models: [], model: null, efforts: [], effort: null };
@@ -948,7 +965,7 @@ function renderPicker() {
     b.innerHTML = '<span class="mt"><b></b><small></small></span><span class="ck" aria-hidden="true">✓</span>';
     b.querySelector("b").textContent = isOrch(m.value) ? m.name.replace(/^Orchestrator \((.*)\)$/, "Orchestrator $1") : m.name;
     b.querySelector("small").textContent = HINT[m.value] || "";
-    b.onclick = () => { pk.model = m.value; port.postMessage({ type: "option", id: "model", value: m.value }); renderPicker(); };
+    b.onclick = () => { pk.model = m.value; postBg({ type: "option", id: "model", value: m.value }); renderPicker(); };
     return b;
   };
   const head = (t) => { const d = document.createElement("div"); d.className = "mhead"; d.textContent = t; return d; };
@@ -966,7 +983,7 @@ function renderPicker() {
       const b = document.createElement("button");
       b.type = "button"; b.textContent = EFFORT_ID[x.value] || x.name;
       b.setAttribute("aria-pressed", String(x.value === pk.effort));
-      b.onclick = () => { pk.effort = x.value; port.postMessage({ type: "option", id: "thought_level", value: x.value }); renderPicker(); };
+      b.onclick = () => { pk.effort = x.value; postBg({ type: "option", id: "thought_level", value: x.value }); renderPicker(); };
       return b;
     }));
   }
@@ -1070,11 +1087,11 @@ function updateSendBtn() {
 }
 function sendCmd(cmd) {
   if (connState.state !== "ready" || busy) return;
-  port.postMessage({ type: "send", text: cmd, files: [] });
+  postBg({ type: "send", text: cmd, files: [] });
 }
 function submit(text) {
   if (connState.state !== "ready" || busy || (!text.trim() && !files.length)) return;
-  port.postMessage({ type: "send", text, files });
+  postBg({ type: "send", text, files });
   input.value = "";
   files = [];
   renderFiles();
@@ -1092,8 +1109,8 @@ input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(input.value); }
 });
 form.addEventListener("submit", (e) => { e.preventDefault(); submit(input.value); });
-$("stop").onclick = () => port.postMessage({ type: "stop" });
-$("new").onclick = () => port.postMessage({ type: "new" });
+$("stop").onclick = () => postBg({ type: "stop" });
+$("new").onclick = () => postBg({ type: "new" });
 $("usageBtn").onclick = () => {
   if (busy) toast("Wait for Nara to finish first", true);
   else sendCmd("/usage");
@@ -1185,7 +1202,7 @@ function renderHist() {
     b.onclick = () => {
       if (busy) { toast("Wait for Nara to finish or click Stop first", true); return; }
       setDrawer(null);
-      port.postMessage({ type: "load", id: s.sessionId, cwd: s.cwd });
+      postBg({ type: "load", id: s.sessionId, cwd: s.cwd });
     };
 
     const cp = document.createElement("button");
@@ -1216,7 +1233,7 @@ $("histFilter").addEventListener("click", (e) => {
 $("histBtn").onclick = () => {
   const open = $("hist").hidden;
   setDrawer(open ? "hist" : null);
-  if (open) { $("histList").innerHTML = '<div class="muted pad">Loading…</div>'; port.postMessage({ type: "sessions" }); $("histQ").focus(); }
+  if (open) { $("histList").innerHTML = '<div class="muted pad">Loading…</div>'; postBg({ type: "sessions" }); $("histQ").focus(); }
 };
 $("histClose").onclick = () => setDrawer(null);
 $("histQ").oninput = renderHist;

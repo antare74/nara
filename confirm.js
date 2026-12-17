@@ -1,6 +1,24 @@
 const $ = (id) => document.getElementById(id);
-const port = chrome.runtime.connect({ name: "confirm" });
+let port = null;
 let current = null;
+
+function ensurePort() {
+  if (port) return port;
+  const p = chrome.runtime.connect({ name: "confirm" });
+  p.onMessage.addListener((m) => { if (m.type === "prompt") render(m.prompt); });
+  p.onDisconnect.addListener(() => { if (port === p) port = null; });
+  port = p;
+  return p;
+}
+
+function postBg(msg) {
+  try {
+    ensurePort().postMessage(msg);
+  } catch {
+    port = null;
+    try { ensurePort().postMessage(msg); } catch {}
+  }
+}
 
 function denyCurrent() {
   if (!current) {
@@ -8,9 +26,9 @@ function denyCurrent() {
     return;
   }
   if (current.kind === "site") {
-    port.postMessage({ type: "site", id: current.id, choice: "deny" });
+    postBg({ type: "site", id: current.id, choice: "deny" });
   } else if (current.kind === "perm") {
-    port.postMessage({ type: "perm", id: current.id, optionId: null });
+    postBg({ type: "perm", id: current.id, optionId: null });
   }
 }
 
@@ -42,7 +60,7 @@ function render(prompt) {
       b.type = "button";
       b.textContent = c.label;
       if (c.primary) b.className = "primary";
-      b.onclick = () => port.postMessage({ type: "site", id: current.id, choice: c.choice });
+      b.onclick = () => postBg({ type: "site", id: current.id, choice: c.choice });
       actions.appendChild(b);
     }
   } else if (current.kind === "perm") {
@@ -53,15 +71,13 @@ function render(prompt) {
       b.type = "button";
       b.textContent = o.name;
       if (o.kind?.startsWith("allow")) b.className = "primary";
-      b.onclick = () => port.postMessage({ type: "perm", id: current.id, optionId: o.optionId });
+      b.onclick = () => postBg({ type: "perm", id: current.id, optionId: o.optionId });
       actions.appendChild(b);
     }
   }
 }
 
-port.onMessage.addListener((m) => {
-  if (m.type === "prompt") render(m.prompt);
-});
+ensurePort();
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {

@@ -4,8 +4,8 @@ use std::env;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Stdout, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::{self, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -51,9 +51,10 @@ fn ensure_mcp(agy: &Path) {
     };
     let exe_str = exe.to_string_lossy().to_string();
     let exe_norm = util::norm_path_str(&exe_str);
+    let path_env = util::enriched_path();
 
     let mut list_cmd = Command::new(agy);
-    list_cmd.args(["mcp", "list"]);
+    list_cmd.args(["mcp", "list"]).env("PATH", &path_env);
     util::no_window(&mut list_cmd);
     if let Ok(output) = list_cmd.output() {
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -69,12 +70,12 @@ fn ensure_mcp(agy: &Path) {
     }
 
     let mut add_cmd = Command::new(agy);
-    add_cmd.args(["mcp", "add", "browser", &exe_str, "mcp"]);
+    add_cmd.args(["mcp", "add", "browser", &exe_str, "mcp"]).env("PATH", &path_env);
     util::no_window(&mut add_cmd);
     let _ = add_cmd.output();
 
     let mut en_cmd = Command::new(agy);
-    en_cmd.args(["mcp", "enable", "browser"]);
+    en_cmd.args(["mcp", "enable", "browser"]).env("PATH", &path_env);
     util::no_window(&mut en_cmd);
     let _ = en_cmd.output();
 }
@@ -167,8 +168,6 @@ pub fn run() -> i32 {
         }
     };
 
-    ensure_mcp(&agy);
-
     let log_path = state_dir.join("agy-acp.log");
     let stderr_cfg = match File::create(&log_path) {
         Ok(f) => Stdio::from(f),
@@ -178,6 +177,7 @@ pub fn run() -> i32 {
     let mut cmd = Command::new(&agy);
     cmd.arg("acp")
         .current_dir(&home)
+        .env("PATH", util::enriched_path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(stderr_cfg);
@@ -197,10 +197,13 @@ pub fn run() -> i32 {
     let mut child_stdin = child.stdin.take().expect("piped stdin");
     let child_stdout = child.stdout.take().expect("piped stdout");
     let child_arc = Arc::new(Mutex::new(child));
+    let shutting_down = Arc::new(AtomicBool::new(false));
 
     let out_pump = Arc::clone(&out);
     let child_pump = Arc::clone(&child_arc);
-    let log_display = log_path.display().to_string();
+    let shutdown_pump = Arc::clone(&shutting_down);
+    let log_for_pump = log_path.clone();
+    let endpoint_for_pump = server.endpoint.clone();
     thread::spawn(move || {
         let mut br = BufReader::new(child_stdout);
         let mut line = String::new();
@@ -220,6 +223,9 @@ pub fn run() -> i32 {
             strip_heavy_content(&mut msg);
             send_msg(&out_pump, &json!({"t": "acp", "msg": msg}));
         }
+        if shutdown_pump.load(Ordering::Relaxed) {
+            return;
+        }
         let code_str = child_pump
             .lock()
             .ok()
@@ -227,13 +233,21 @@ pub fn run() -> i32 {
             .and_then(|s| s.code())
             .map(|c| c.to_string())
             .unwrap_or_else(|| "?".to_string());
-        send_msg(
-            &out_pump,
-            &json!({
-                "t": "error",
-                "text": format!("agy exited (code {code_str}). Check {log_display}")
-            }),
-        );
+        let tail = fs::read_to_string(&log_for_pump)
+            .ok()
+            .map(|s| {
+                let t = s.trim();
+                let tail_start = t.char_indices().rev().nth(400).map(|(i, _)| i).unwrap_or(0);
+                t[tail_start..].trim().to_string()
+            })
+            .filter(|s| !s.is_empty());
+        let text = match tail {
+            Some(snippet) => format!("agy exited (code {code_str}): {snippet}"),
+            None => format!("agy exited (code {code_str}). Check {}", log_for_pump.display()),
+        };
+        send_msg(&out_pump, &json!({ "t": "error", "text": text }));
+        let _ = fs::remove_file(&endpoint_for_pump);
+        process::exit(1);
     });
 
     let exe_str = env::current_exe()
@@ -252,6 +266,9 @@ pub fn run() -> i32 {
             }
         }),
     );
+
+    let agy_bg = agy.clone();
+    thread::spawn(move || ensure_mcp(&agy_bg));
 
     let mut stdin = io::stdin().lock();
     while let Some(msg) = read_msg(&mut stdin) {
@@ -285,6 +302,7 @@ pub fn run() -> i32 {
         }
     }
 
+    shutting_down.store(true, Ordering::Relaxed);
     if let Ok(mut c) = child_arc.lock() {
         let _ = c.kill();
         let _ = c.wait();

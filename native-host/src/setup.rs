@@ -27,6 +27,15 @@ fn install_self() -> io::Result<PathBuf> {
         _ => false,
     };
     if !same {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let tmp = target.with_extension("tmp");
+            fs::copy(&current, &tmp)?;
+            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755));
+            fs::rename(&tmp, &target)?;
+        }
+        #[cfg(not(unix))]
         if let Err(e) = fs::copy(&current, &target) {
             if cfg!(windows) && target.exists() {
                 let backup = target.with_extension("exe.old");
