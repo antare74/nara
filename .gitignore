@@ -1,0 +1,13 @@
+native-host/target/
+**/__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+.env*
+*.pem
+*.key
+credentials.json
+client_secret*.json
+dist/
+*.crx
+*.zip

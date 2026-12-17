@@ -1,0 +1,449 @@
+import { runTool, activeTab, adopt, targetTab, clearGlow, snapshot, pageContext, normalize, ACTIONS, ALWAYS_ASK } from "./tools.js";
+
+const HOST = "com.agypanel.host";
+const SYSTEM = `Kamu Nara, asisten di side panel Chrome user (mesinnya agy). Kamu ngontrol browser lewat server MCP "browser" yang punya 2 alat: look (liat) dan act (aksi). Target: beres cepat dengan langkah sesedikit mungkin.
+
+ATURAN:
+1. Pesan user udah berisi tab aktif + isi halamannya. Langsung kerjain dari situ; look cuma kalau isinya kurang.
+2. tabId cuma boleh dari pesan ini atau hasil alat di sesi ini. JANGAN pakai tabId/sheet dari ingatan sesi lain. Paling aman: kosongin tabId.
+3. Kerjain semua langkah yang udah jelas dalam SATU act. Hasil act udah nyertain halaman sesudahnya, jadi gak perlu look lagi buat ngecek.
+4. Isi form pakai aksi fill dengan label yang kelihatan, klik pakai teks tombol. Gak perlu ref. Contoh:
+   act {actions:[{name:"fill", fields:[{label:"Nama lengkap", value:"Budi"}, {label:"Email", value:"budi@x.id"}, {label:"Kota", value:"Bandung"}, {label:"Saya setuju", value:"true"}]}, {name:"click", text:"Daftar"}]}
+5. Google Sheets: isi sel ada di pesan / look what=sheet (alamat sel asli). Nulis pakai {name:"sheet_write", cell:"B3", rows:[["6000000"],["=B3*2"]]} (bisa banyak sel sekaligus, rumus jalan). Jangan klik-klik sel.
+6. Kalau aksi gagal, baca pesan errornya, terus coba cara lain (label lain, ref dari look). Jangan ngulang yang sama. Jangan screenshot kecuali tata letak/gambar penting.
+7. Cuma tab di grup "Nara" yang bisa disentuh. Dialog alert/confirm: aksi dialog {accept:true/false}.
+
+BATASAN: jangan masukin password atau data kartu/bank, jangan beli/bayar; minta user ngelakuin sendiri. Tanya dulu sebelum kirim/posting/hapus yang gak bisa dibatalin, kecuali user udah jelas nyuruh.
+Jawab pakai bahasa user, singkat.`;
+
+// Panel per tab (kayak Claude): cuma kebuka di tab tempat ikon/Alt+G ditekan + tab di grup agy.
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+  chrome.sidePanel.setOptions({ enabled: false });   // default: mati di semua tab
+});
+chrome.action.onClicked.addListener((tab) => {
+  // Dua-duanya dipanggil tanpa await: sidePanel.open harus masih dalam "gesture" klik user
+  chrome.sidePanel.setOptions({ tabId: tab.id, path: "panel.html", enabled: true });
+  chrome.sidePanel.open({ tabId: tab.id });
+});
+
+let port = null, ready = null, inited = null, mcpCfg = null, sessionId = null, rid = 1, busy = false;
+let msgSeq = 0, activeKind = null, activeMsgId = null;
+let conn = { state: "checking", reason: null, detail: "" };
+let hostStatus = null;
+const pending = new Map();      // id JSON-RPC -> resolve
+const perms = new Map();        // id permintaan izin agy -> true
+const siteAsk = new Map();      // id permintaan izin situs -> resolve
+const hidden = new Set();       // toolCallId yang gak perlu ditampilin
+const panels = new Set();
+let history = [];
+let cfg = { mode: "ask",   // "ask" (tanya dulu) | "auto" (langsung jalan) | "plan" (bikin rencana dulu)
+  model: null, models: [], effort: null, efforts: [], commands: [], usage: null };
+const cfgReady = chrome.storage.local.get(["mode", "model", "models", "effort", "efforts"]).then((s) => { cfg = { ...cfg, ...s }; });
+
+function emit(ev, keep = true) {
+  if (keep) {
+    history.push(ev);
+    if (history.length > 1500) history = history.slice(-1500);
+  }
+  for (const p of panels) p.postMessage(ev);
+}
+const setBusy = (b) => { busy = b; emit({ type: "busy", busy: b }, false); if (!b) clearGlow(); };
+const emitCfg = () => emit({ type: "config", ...cfg, sessionId }, false);
+const emitConn = () => emit({ type: "conn", ...conn }, false);
+function setConn(next, force = false) {
+  const changed = force || conn.state !== next.state || conn.reason !== next.reason || conn.detail !== next.detail;
+  conn = next;
+  if (changed) emitConn();
+}
+function resetActiveMsg() { activeKind = null; activeMsgId = null; }
+function chunkId(u, kind) {
+  if (u.messageId) {
+    activeKind = kind;
+    activeMsgId = u.messageId;
+    return u.messageId;
+  }
+  if (activeKind !== kind || !activeMsgId) {
+    activeKind = kind;
+    activeMsgId = `${kind}_${++msgSeq}`;
+  }
+  return activeMsgId;
+}
+
+function classifyErr(msg = "") {
+  if (hostStatus?.code === "no_agy") return "no_agy";
+  if (hostStatus?.code === "need_login") return "need_login";
+  if (/not found|forbidden/i.test(msg)) return "no_host";
+  if (/login|auth|sign.?in|unauthenticated|credential/i.test(msg)) return "need_login";
+  return "error";
+}
+
+// ---------- native host + ACP ----------
+function connect({ silent = false } = {}) {
+  if (ready) return ready;
+  hostStatus = null;
+  if (!silent) setConn({ state: "checking", reason: null, detail: "" });
+  ready = new Promise((resolve, reject) => {
+    port = chrome.runtime.connectNative(HOST);
+    port.onMessage.addListener((m) => {
+      if (m.t === "ready") resolve(m);
+      else if (m.t === "status") hostStatus = m;
+      else if (m.t === "acp") onAcp(m.msg);
+      else if (m.t === "tool") onTool(m);
+      else if (m.t === "error") emit({ type: "error", text: m.text });
+    });
+    port.onDisconnect.addListener(() => {
+      const err = chrome.runtime.lastError?.message || "Native host putus.";
+      const reason = classifyErr(err);
+      const detail = hostStatus?.text || err;
+      setConn({ state: "blocked", reason, detail });
+      if (!silent && history.length > 0) {
+        emit({ type: "error", text: reason === "no_host" ? "Native host belum terpasang. Jalankan nara-host setup (atau setup.sh / setup.ps1)." : detail, reconnect: true });
+      }
+      reject(new Error(detail));
+      for (const r of pending.values()) r({ error: { message: detail } });
+      pending.clear();
+      port = ready = inited = sessionId = null;
+      if (busy) setBusy(false);
+    });
+  });
+  return ready;
+}
+
+const send = (msg) => port.postMessage({ t: "acp", msg });
+function rpc(method, params) {
+  const id = rid++;
+  send({ jsonrpc: "2.0", id, method, params });
+  return new Promise((r) => pending.set(id, r)).then((m) => {
+    if (m.error) throw new Error(m.error.message || JSON.stringify(m.error));
+    return m.result;
+  });
+}
+
+function init({ silent = false } = {}) {
+  inited ||= connect({ silent }).then(async (h) => {
+    mcpCfg = h;
+    await rpc("initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "agy-panel", version: "0.4.0" } });
+  });
+  return inited;
+}
+
+// Mode, model & effort (thought_level) ikut pilihan di panel
+const PREFER = { model: "claude-sonnet-5-5" };
+const OPTS = { model: ["model", "models"], thought_level: ["effort", "efforts"] };
+async function applyCfg(sid, configOptions) {
+  for (const [id, [key, listKey]] of Object.entries(OPTS)) {
+    const o = configOptions?.find((x) => x.id === id);
+    if (!o) continue;
+    cfg[listKey] = o.options.map((x) => ({ value: x.value, name: x.name }));
+    // Bawaan: Sonnet 5.5 (paling cepat & sedikit langkah di benchmark), kalau user belum milih sendiri
+    const pref = PREFER[id] && cfg[listKey].some((x) => x.value === PREFER[id]) ? PREFER[id] : o.currentValue;
+    if (!cfg[listKey].some((x) => x.value === cfg[key])) cfg[key] = pref;
+    chrome.storage.local.set({ [listKey]: cfg[listKey] });
+    if (cfg[key] !== o.currentValue) await rpc("session/set_config_option", { sessionId: sid, configId: id, value: cfg[key] }).catch(() => {});
+  }
+  await rpc("session/set_mode", { sessionId: sid, modeId: ({ auto: "auto", plan: "plan" }[cfg.mode] || "default") }).catch(() => {});
+  emitCfg();
+}
+
+let creating = null;   // sesi yang lagi dibikin, biar buka panel + kirim pesan gak bikin 2 sesi
+async function ensureSession({ silent = false } = {}) {
+  if (sessionId) return sessionId;
+  return (creating ||= (async () => {
+    if (!silent) setConn({ state: "checking", reason: null, detail: "" });
+    try {
+      await init({ silent });
+      const r = await rpc("session/new", {
+        cwd: mcpCfg.cwd, mcpServers: []   /* server "browser" global, didaftarin native host */,
+        systemPrompt: { mode: "append", content: [{ type: "text", text: SYSTEM }] },
+      });
+      sessionId = r.sessionId;
+      await applyCfg(sessionId, r.configOptions);
+      setConn({ state: "ready", reason: null, detail: "" }, true);
+      return sessionId;
+    } catch (e) {
+      setConn({ state: "blocked", reason: classifyErr(e.message), detail: e.message });
+      throw e;
+    }
+  })().finally(() => (creating = null)));
+}
+
+// ---------- pesan dari agy ----------
+function toolView(u) {
+  // agy manggil alat MCP lewat call_mcp_tool → tampilin nama alat aslinya
+  const a = u.args || u.rawInput || {};
+  if (u.name === "call_mcp_tool") return { name: a.ToolName, args: a.Arguments || {}, mcp: a.ServerName };
+  return { name: u.name || u.title || u.kind || "alat", args: a };
+}
+
+function onAcp(m) {
+  if (m.id !== undefined && !m.method) { pending.get(m.id)?.(m); pending.delete(m.id); return; }
+  if (m.method === "session/update") {
+    const u = m.params.update;
+    const c = u.content || {};
+    switch (u.sessionUpdate) {
+      case "user_message_chunk":   // muncul pas muter ulang sesi lama
+        emit({ type: "user_chunk", id: chunkId(u, "u"), text: c.text || "", file: c.type === "image" ? "gambar" : c.resource?.uri?.split(/[\\/]/).pop() });
+        break;
+      case "agent_message_chunk": if (c.text) emit({ type: "chunk", id: chunkId(u, "m"), text: c.text }); break;
+      case "agent_thought_chunk": if (c.text) emit({ type: "thought", id: chunkId(u, "t"), text: c.text }); break;
+      case "tool_call":
+      case "tool_call_update": {
+        // agy baca file skema alat MCP sebelum manggil — itu urusan dalem, gak usah ditampilin
+        const path = u.args?.Path || "";
+        if (hidden.has(u.toolCallId) || (u.name === "read_file" && path.replace(/\\/g, "/").includes("/antigravity-cli/mcp/"))) { hidden.add(u.toolCallId); break; }
+        resetActiveMsg();
+        emit({ type: "tool", id: u.toolCallId, status: u.status, ...toolView(u) });
+        break;
+      }
+      case "session_info_update": if (u.title) emit({ type: "title", text: u.title }); break;
+      case "available_commands_update":   // slash command + skill agy, buat menu "/" di panel
+        cfg.commands = (u.availableCommands || []).map((x) => ({ name: x.name, description: x.description || "" }));
+        emitCfg();
+        break;
+      case "usage_update":
+        cfg.usage = { used: Number(u.used || 0), size: Number(u.size || 0) };
+        emit({ type: "usage", ...cfg.usage }, false);
+        break;
+      case "plan":
+        resetActiveMsg();
+        if (Array.isArray(u.entries)) emit({ type: "plan", entries: u.entries });
+        break;
+      case "current_mode_update":
+        cfg.mode = ["auto", "plan"].includes(u.currentModeId) ? u.currentModeId : "ask";
+        chrome.storage.local.set({ mode: cfg.mode });
+        emitCfg();
+        break;
+      case "config_option_update":
+        if (Array.isArray(u.configOptions)) {
+          for (const [id, [key, listKey]] of Object.entries(OPTS)) {
+            const o = u.configOptions.find((x) => x.id === id);
+            if (!o) continue;
+            cfg[listKey] = o.options.map((x) => ({ value: x.value, name: x.name }));
+            cfg[key] = o.currentValue;
+            chrome.storage.local.set({ [listKey]: cfg[listKey], [key]: cfg[key] });
+          }
+          emitCfg();
+        }
+        break;
+    }
+  } else if (m.method === "session/request_permission") {
+    const options = m.params.options || [];
+    perms.set(m.id, options);
+    const tc = m.params.toolCall || m.params.subject?.toolCall || {};
+    emit({ type: "perm", id: m.id, title: m.params.title || tc.title || toolView(tc).name, options });
+  } else if (m.id !== undefined && m.method) {
+    send({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not supported" } });
+  }
+}
+
+// ---------- alat browser ----------
+const LOOK = { page: "read_page", all: "read_page", find: "find", text: "get_page_text", screenshot: "screenshot",
+  sheet: "sheet_read", tabs: "tabs_list", console: "read_console", network: "read_network" };
+
+async function executeBrowserTool(id, name, args) {
+  let result;
+  const tabId = args.tabId != null ? { tabId: args.tabId } : {};
+  if (name === "look") {
+    const what = args.what || "page";
+    result = await guarded(id, LOOK[what] || "read_page", { ...args, all: what === "all" });
+  } else if (name === "act" || name === "batch") {
+    const out = [];
+    let failed = false;
+    // model kecil kadang ngirim actions sebagai string JSON, atau 1 objek aja
+    let acts = args.actions;
+    if (typeof acts === "string") try { acts = JSON.parse(acts); } catch { acts = []; }
+    if (acts && !Array.isArray(acts)) acts = [acts];
+    acts = (acts || []).filter((x) => x && (typeof x === "string" || typeof x === "object")).map((x) => (typeof x === "string" ? { name: x } : { name: x.name || x.action || x.type, args: x.args || x.arguments || x.params || x.input || Object.fromEntries(Object.entries(x).filter(([k]) => !["name", "action", "type"].includes(k))) }));
+    acts = acts.filter((x) => x.name);
+    if (!acts.length) {
+      return { content: [{ type: "text", text:
+        'act butuh minimal 1 aksi. Format: {"actions":[{"name":"fill","fields":[{"label":"Nama","value":"Budi"}]},{"name":"click","text":"Kirim"}]}' }], isError: true };
+    }
+    for (const [i, x] of acts.entries()) {
+      const r = await guarded(`${id}.${i}`, x.name, { ...tabId, ...(x.args || {}) });
+      out.push(`${i + 1}. ${x.name}: ${r.content.filter((c) => c.type === "text").map((c) => c.text).join(" ")}`);
+      if (r.isError) { failed = true; out.push("(berhenti di sini)"); break; }
+    }
+    const after = await snapshot(tabId);
+    result = { content: [{ type: "text", text: (out.join("\n") || "Gak ada aksi.") + after }], ...(failed ? { isError: true } : {}) };
+  } else result = await guarded(id, name, args);
+  return result;
+}
+
+async function onTool({ id, name, args }) {
+  const result = await executeBrowserTool(id, name, args || {});
+  port?.postMessage({ t: "tool_result", id, result });
+}
+
+// Cek izin situs dulu (kecuali mode Otomatis), baru jalanin
+async function guarded(id, name, args) {
+  [name, args] = normalize(name, args || {});   // alias (press→key dst.) dicek izinnya juga
+  if (ACTIONS.has(name) && (cfg.mode !== "auto" || ALWAYS_ASK.has(name))) {
+    const tab = await targetTab(args).catch(() => null);
+    const host = tab?.url ? new URL(tab.url).host : "";
+    const { sites = [] } = await chrome.storage.local.get("sites");
+    if (host && (ALWAYS_ASK.has(name) || !sites.includes(host))) {
+      const key = `s${id}`;
+      emit({ type: "site", id: key, host, action: name, detail: name === "upload_file" ? (args.paths || []).join(", ") : "" });
+      const choice = await new Promise((r) => siteAsk.set(key, r));
+      emit({ type: "site_done", id: key, choice });
+      if (choice === "always") await chrome.storage.local.set({ sites: [...new Set([...sites, host])] });
+      if (choice === "deny") return { content: [{ type: "text", text: `User nolak aksi di ${host}. Jangan ulangi; tanya user.` }], isError: true };
+    }
+  }
+  return runTool(name, args);
+}
+
+// ---------- aksi dari panel ----------
+function fileBlock(f) {
+  if (f.mime.startsWith("image/")) return { type: "image", mimeType: f.mime, data: f.data };
+  const uri = "file:///" + encodeURIComponent(f.name);
+  return { type: "resource", resource: f.text != null ? { uri, mimeType: f.mime || "text/plain", text: f.text } : { uri, mimeType: f.mime || "application/octet-stream", blob: f.data } };
+}
+
+async function prompt(text, files = []) {
+  await cfgReady;
+  resetActiveMsg();
+  emit({ type: "user", text, files: files.map((f) => f.name) });
+  setBusy(true);
+  try {
+    const sid = await ensureSession();
+    const tab = await activeTab();
+    if (tab) await adopt(tab.id).catch(() => {});
+    const ctx = tab ? `[Tab aktif (udah masuk grup Nara): "${tab.title}" — ${tab.url} (tabId ${tab.id})]\n${await pageContext(tab)}\n` : "";
+    // Slash command (/usage, /plan, skill) cuma dikenalin agy kalau pesannya polos: tanpa info tab
+    const blocks = [{ type: "text", text: text.startsWith("/") ? text : ctx + (text || "(lihat lampiran)") }];
+    const r = await rpc("session/prompt", { sessionId: sid, prompt: [...blocks, ...files.map(fileBlock)] });
+    emit({ type: "done", stopReason: r.stopReason });
+  } catch (e) {
+    emit({ type: "error", text: e.message });
+  } finally {
+    setBusy(false);
+  }
+}
+
+function stop() {
+  if (sessionId && port) send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId } });
+  for (const id of perms.keys()) {
+    send({ jsonrpc: "2.0", id, result: { outcome: { outcome: "cancelled" } } });
+    emit({ type: "perm_done", id, label: "Dibatalkan" });
+  }
+  perms.clear();
+  for (const r of siteAsk.values()) r("deny");
+  siteAsk.clear();
+}
+
+function reset() {
+  stop();
+  resetActiveMsg();
+  sessionId = null;
+  cfg.usage = null;
+  history = [];
+  hidden.clear();
+  emit({ type: "reset" }, false);
+}
+
+async function listSessions(p) {
+  try {
+    await init();
+    const r = await rpc("session/list", {});
+    const list = (r.sessions || []).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || "")).slice(0, 200);
+    p.postMessage({ type: "sessions", list, home: mcpCfg.cwd, current: sessionId });
+  } catch (e) {
+    p.postMessage({ type: "sessions_error", text: e.message });
+  }
+}
+
+async function loadSession(id, cwd) {
+  if (busy) return;
+  reset();
+  resetActiveMsg();
+  setBusy(true);
+  try {
+    await init();
+    // Sesi lama diputer ulang lewat session/update (user_message_chunk, agent_message_chunk, tool_call, ...)
+    const r = await rpc("session/load", { sessionId: id, cwd: cwd || mcpCfg.cwd, mcpServers: []   /* server "browser" global, didaftarin native host */ });
+    sessionId = id;
+    await applyCfg(id, r.configOptions);
+    emit({ type: "loaded", id });
+  } catch (e) {
+    emit({ type: "error", text: "Gagal buka sesi: " + e.message });
+  } finally {
+    setBusy(false);
+  }
+}
+
+chrome.runtime.onConnect.addListener((p) => {
+  if (p.name !== "panel") return;
+  panels.add(p);
+  p.postMessage({ type: "replay", events: history, busy });
+  p.postMessage({ type: "conn", ...conn });
+  // Daftar model & effort baru ketahuan dari sesi agy, jadi sesi langsung disiapin pas panel kebuka
+  cfgReady.then(() => {
+    emitCfg();
+    if (!sessionId && !creating) {
+      ensureSession().catch(() => {});
+    }
+  });
+  p.onDisconnect.addListener(() => panels.delete(p));
+  p.onMessage.addListener(async (m) => {
+    await cfgReady;
+    switch (m.type) {
+      case "send": if (conn.state === "ready" && !busy && (m.text.trim() || m.files?.length)) prompt(m.text.trim(), m.files || []); break;
+      case "stop": stop(); break;
+      case "new": reset(); emitCfg(); break;
+      case "reconnect":
+        if (m.silent && (conn.state === "ready" || creating)) break;
+        if (port) {
+          try { port.disconnect(); } catch {}
+        }
+        port = ready = inited = sessionId = creating = hostStatus = null;
+        ensureSession({ silent: !!m.silent }).catch(() => {});
+        break;
+      case "sessions": listSessions(p); break;
+      case "load": loadSession(m.id, m.cwd); break;
+      case "mode":
+        cfg.mode = ["auto", "plan"].includes(m.mode) ? m.mode : "ask";
+        chrome.storage.local.set({ mode: cfg.mode });
+        if (sessionId) rpc("session/set_mode", { sessionId, modeId: ({ auto: "auto", plan: "plan" }[cfg.mode] || "default") }).catch(() => {});
+        emitCfg();
+        break;
+      case "option": {   // m.id: "model" | "thought_level"
+        const key = OPTS[m.id]?.[0];
+        if (!key) break;
+        cfg[key] = m.value;
+        chrome.storage.local.set({ [key]: m.value });
+        if (sessionId) rpc("session/set_config_option", { sessionId, configId: m.id, value: m.value }).catch(() => {});
+        emitCfg();
+        break;
+      }
+      case "perm": {
+        const opts = perms.get(m.id);
+        if (!opts) break;
+        perms.delete(m.id);
+        const opt = opts.find((o) => o.optionId === m.optionId);
+        send({ jsonrpc: "2.0", id: m.id, result: { outcome: m.optionId ? { outcome: "selected", optionId: m.optionId } : { outcome: "cancelled" } } });
+        emit({ type: "perm_done", id: m.id, label: opt?.name || (m.optionId ? "Diizinkan" : "Ditolak") });
+        break;
+      }
+      case "site": siteAsk.get(m.id)?.(m.choice); siteAsk.delete(m.id); break;
+    }
+  });
+});
+
+// ---------- shortcut terjadwal (chrome.alarms) ----------
+// shortcuts: [{ id, name, text, every }]  every: 0 | menit
+async function syncAlarms() {
+  const { shortcuts = [] } = await chrome.storage.local.get("shortcuts");
+  await chrome.alarms.clearAll();
+  for (const sc of shortcuts) if (sc.every) chrome.alarms.create("sc:" + sc.id, { periodInMinutes: sc.every });
+}
+chrome.storage.onChanged.addListener((c) => { if (c.shortcuts) syncAlarms(); });
+chrome.alarms.onAlarm.addListener(async (al) => {
+  const { shortcuts = [] } = await chrome.storage.local.get("shortcuts");
+  const sc = shortcuts.find((x) => "sc:" + x.id === al.name);
+  if (!sc || busy) return;   // ponytail: kalau agy lagi kerja, jadwal kali ini dilewatin
+  reset();
+  prompt(`[Tugas terjadwal "${sc.name}"] ${sc.text}`);
+});

@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-host:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bin: nara-host
+            asset: nara-host-linux-x64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: nara-host.exe
+            asset: nara-host-windows-x64.exe
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bin: nara-host
+            asset: nara-host-macos-arm64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            bin: nara-host
+            asset: nara-host-macos-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }} --manifest-path native-host/Cargo.toml
+      - name: Prepare asset
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          cp "native-host/target/${{ matrix.target }}/release/${{ matrix.bin }}" "release-assets/${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: release-assets/${{ matrix.asset }}
+
+  package-extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zip extension
+        run: |
+          mkdir -p release-assets
+          zip -r release-assets/nara-extension.zip . \
+            -x ".git/*" ".github/*" "native-host/*" ".gitignore" "*.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nara-extension
+          path: release-assets/nara-extension.zip
+
+  publish:
+    needs: [build-host, package-extension]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
