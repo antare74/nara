@@ -598,6 +598,11 @@ footer .menu { left: 10px; right: 10px; bottom: calc(100% - 6px); min-width: 0; 
   font-size: .8em; color: var(--muted); background: var(--sunk); border: 1px solid var(--border);
   border-radius: 8px; padding: 6px 9px; overflow-wrap: anywhere;
 }
+.gate-actions {
+  display: flex; gap: 8px;
+}
+.gate-actions .gate-btn { flex: 1; }
+.gate-diag { flex: none !important; padding: 0 12px; font-size: .88em; }
 .gate-btn {
   height: 36px; border-radius: 10px; border: 0; background: var(--accent); color: var(--on-accent);
   font-weight: 600; box-shadow: var(--shadow);

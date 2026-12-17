@@ -1,0 +1,8 @@
+{
+  "name": "nara-e2e-tests",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "puppeteer": "^24.0.0"
+  }
+}

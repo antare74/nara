@@ -912,8 +912,29 @@ function renderGate(c = connState) {
     recheck.textContent = "Checking…";
     postBg({ type: "reconnect" });
   };
-  inner.appendChild(recheck);
+  const diagBtn = document.createElement("button");
+  diagBtn.type = "button";
+  diagBtn.className = "gate-btn secondary gate-diag";
+  diagBtn.textContent = "Copy diagnostics";
+  diagBtn.onclick = () => copyText(buildDiagnostics(c), diagBtn);
+  const acts = div("gate-actions");
+  acts.append(recheck, diagBtn);
+  inner.appendChild(acts);
   gate.replaceChildren(inner);
+}
+
+function buildDiagnostics(c) {
+  const m = chrome.runtime?.getManifest?.();
+  const ua = navigator.userAgent || "";
+  const chromeMatch = ua.match(/Chrome\/[\d.]+/);
+  return [
+    "Nara Diagnostics",
+    `Extension: v${m?.version || "?"}`,
+    `Platform: ${navigator.platform || "unknown"} (${gateOs})`,
+    `State: ${c.state} (reason: ${c.reason || "none"})`,
+    `Detail: ${c.detail || "none"}`,
+    `Chrome: ${chromeMatch ? chromeMatch[0] : ua}`,
+  ].join("\n");
 }
 
 // ---------- mode & model ----------

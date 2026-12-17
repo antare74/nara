@@ -11,3 +11,5 @@ client_secret*.json
 dist/
 *.crx
 *.zip
+tests/node_modules/
+tests/artifacts/
