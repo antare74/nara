@@ -32,6 +32,25 @@ try {
     & $tmpExe setup
     $rc = $LASTEXITCODE
     Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
+    if ($rc -eq 0 -and -not $DIR) {
+      $extDir = Join-Path $env:USERPROFILE "nara-extension"
+      if (-not (Test-Path (Join-Path $extDir "manifest.json"))) {
+        $zipTmp = Join-Path $env:TEMP ("nara-ext-" + $PID + ".zip")
+        $extUrl = "https://github.com/$REPO/releases/latest/download/nara-extension.zip"
+        try {
+          Write-Host "  -> downloading Chrome extension into $extDir..."
+          Invoke-WebRequest -Uri $extUrl -OutFile $zipTmp -UseBasicParsing
+          Expand-Archive -Path $zipTmp -DestinationPath $extDir -Force
+          Write-Host "  [ok] extension ready at: $extDir"
+        } catch {}
+        Remove-Item $zipTmp -Force -ErrorAction SilentlyContinue
+      }
+      Write-Host ""
+      Write-Host "To finish loading Nara in Chrome:"
+      Write-Host "  1. Open chrome://extensions"
+      Write-Host "  2. Enable Developer mode (top-right) -> Load unpacked -> select: $extDir"
+      Write-Host "  3. Click the puzzle icon in Chrome toolbar -> Pin Nara -> click Nara icon"
+    }
     exit $rc
   }
 } catch {

@@ -1,53 +1,57 @@
 # Nara — Antigravity CLI (`agy`) Chrome Side Panel
 
-Chrome MV3 side-panel assistant powered 100% by your local **Antigravity CLI (`agy`)** quota & models — no external backend, no separate GCP API billing.
-
-Nara reads the active tab, clicks, fills forms, edits Google Sheets, captures screenshots, switches models/effort, streams `/usage` quota cards, and keeps your session history synced with `agy` in the terminal.
-
-## Features
-
-- **100% Local-First (`agy acp`)**: Uses your own `agy` login, models, and quota directly over Chrome Native Messaging.
-- **Standalone Rust Native Host (`nara-host`)**: Zero runtime dependencies (no Python required) with cross-platform IPC (Unix sockets on Linux/macOS, token-authenticated localhost TCP on Windows).
-- **2-Tool Browser MCP (`look` & `act`)**: Fast DOM snapshot + multi-step browser actions in a single round-trip, isolated to the **Nara** Chrome tab group.
-- **Mandatory Onboarding Gate**: Detects missing `agy`, missing host, or signed-out state, guides setup in 1 click, and auto-connects silently once ready.
-- **Slash Commands & `/usage`**: Built-in context pill, visual quota cards, `/compact`, shortcuts, voice input, and theme customization.
-
-## How It Works
+Chrome MV3 side-panel AI assistant powered 100% by your local **Antigravity CLI (`agy`)** quota & models — no external backend, no separate GCP API billing.
 
 ![How Nara Works](docs/how-it-works.gif)
 
-Chrome Side Panel ↔ `nara-host` (Rust) ↔ `agy CLI` (local quota & models). 100% local, zero external backend.
+Chrome Side Panel ↔ `nara-host` (Rust) ↔ `agy CLI` (local quota & models).
 
-## Quick Setup
+---
 
-### 1. Load the Chrome Extension
-1. Download & extract the extension (or clone this repo).
-2. Open `chrome://extensions` in Chrome / Brave / Edge / Chromium.
-3. Enable **Developer mode** → **Load unpacked** → select this repository folder.
-4. Click the **Nara** toolbar icon (or press `Alt+G`).
+## Installation (2 Steps)
 
-### 2. Install the Native Host (`nara-host`) & `agy`
+Chrome does not allow terminal scripts to install unpacked extensions automatically, so you load the extension once in Chrome and run one setup command.
 
-#### Windows (No Python required)
-- **Easiest:** Download [`nara-host-windows-x64.exe`](https://github.com/antare74/nara/releases/latest/download/nara-host-windows-x64.exe) and **double-click** it.
-- **Or via PowerShell:**
+### Step 1 — Load the Extension in Chrome
+1. Download [**`nara-extension.zip`**](https://github.com/antare74/nara/releases/latest/download/nara-extension.zip) and unzip it into a folder (e.g. `nara-extension`).
+   *(If you run the setup command in Step 2 first, it automatically downloads and extracts it to `~/nara-extension` on macOS/Linux or `%USERPROFILE%\nara-extension` on Windows.)*
+2. Open `chrome://extensions` in Chrome, Brave, Edge, or Chromium.
+3. Turn ON **Developer mode** (top-right toggle).
+4. Click **Load unpacked** and select the extracted `nara-extension` folder.
+5. Click the **Extensions (puzzle 🧩)** icon in Chrome's toolbar → click **Pin (📌)** next to **Nara**, then click the **Nara** icon to open the side panel.
+
+### Step 2 — Install the Local Bridge (`nara-host`) & `agy`
+*(Standalone Rust binary — no Python required.)*
+
+- **macOS & Linux:**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/antare74/nara/main/setup.sh | bash
+  ```
+- **Windows:**
+  Download [**`nara-host-windows-x64.exe`**](https://github.com/antare74/nara/releases/latest/download/nara-host-windows-x64.exe) and **double-click** it, or run in PowerShell:
   ```powershell
   irm https://raw.githubusercontent.com/antare74/nara/main/setup.ps1 | iex
   ```
 
-#### macOS & Linux
-```bash
-curl -fsSL https://raw.githubusercontent.com/antare74/nara/main/setup.sh | bash
-```
-
-What `nara-host setup` does automatically:
-1. Installs `nara-host` into your local bin/AppData directory.
+Step 2 automatically:
+1. Installs `nara-host` (`~/.local/bin/nara-host` or `%LOCALAPPDATA%\nara\nara-host.exe`).
 2. Installs **Antigravity CLI (`agy`)** if not already installed.
-3. Registers the `com.agypanel.host` Chrome Native Messaging Host manifest/registry entry.
-4. Registers the `browser` MCP server with `agy` so terminal `agy` sessions can control Chrome too.
-5. Opens `agy login` if you are not signed in yet (supports Google accounts, Google Workspace, and Enterprise SSO).
+3. Registers Chrome Native Messaging Host `com.agypanel.host` and the `browser` MCP server.
+4. Opens `agy login` if needed (supports Google personal, Google Workspace, and Enterprise SSO).
 
-The Nara side panel checks automatically every few seconds and unlocks as soon as setup finishes.
+Once Step 2 finishes, the Nara side panel connects automatically in a few seconds.
+
+---
+
+## Features
+
+- **100% Local-First (`agy acp`)**: Uses your own `agy` login, models, and quota directly over Chrome Native Messaging.
+- **Standalone Rust Native Host (`nara-host`)**: Single small binary with zero Python dependency (Unix sockets on Linux/macOS, token-authenticated localhost TCP on Windows).
+- **2-Tool Browser MCP (`look` & `act`)**: Fast DOM snapshot + multi-step browser actions in one round-trip, isolated to the **Nara** tab group.
+- **Focused Approval Popup**: Automatically opens a focused permission popup whenever Nara needs approval while the side panel is hidden or Chrome is unfocused.
+- **Slash Commands & `/usage`**: Built-in context pill, visual quota cards, `/compact`, shortcuts, voice input, and theme customization.
+
+---
 
 ## Uninstall
 
@@ -65,8 +69,6 @@ Open `chrome://extensions`, find **Nara**, and click **Remove**.
   ~/.local/bin/nara-host uninstall
   ```
 
-This removes the Chrome/Edge/Brave Native Messaging Host registration, clears `nara-host` and its cache directory, and unregisters the `browser` MCP server from `agy`.
-
 ### Manual Uninstall (if needed)
 
 - **Windows (PowerShell):**
@@ -81,20 +83,21 @@ This removes the Chrome/Edge/Brave Native Messaging Host registration, clears `n
   ```bash
   rm -f ~/Library/Application\ Support/{Google/Chrome,Google/Chrome\ Beta,Chromium,BraveSoftware/Brave-Browser,Microsoft\ Edge,Vivaldi}/NativeMessagingHosts/com.agypanel.host.json
   agy mcp remove browser || true
-  rm -rf ~/.local/bin/nara-host ~/.cache/agy-panel
+  rm -rf ~/.local/bin/nara-host ~/.cache/agy-panel ~/nara-extension
   ```
 - **Linux:**
   ```bash
   rm -f ~/.config/{google-chrome,google-chrome-beta,chromium,BraveSoftware/Brave-Browser,microsoft-edge,vivaldi}/NativeMessagingHosts/com.agypanel.host.json
   agy mcp remove browser || true
-  rm -rf ~/.local/bin/nara-host ~/.cache/agy-panel
+  rm -rf ~/.local/bin/nara-host ~/.cache/agy-panel ~/nara-extension
   ```
 
 ### Optional: Sign Out of `agy`
-If you also want to sign out your Antigravity CLI session:
 ```bash
 agy logout
 ```
+
+---
 
 ## Building from Source (Rust)
 

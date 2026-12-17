@@ -53,6 +53,26 @@ if [ -n "${ASSET}" ]; then
       "${TMP}" setup || rc=$?
     fi
     rm -f "${TMP}"
+    if [ "${rc}" -eq 0 ] && [ -z "${DIR}" ]; then
+      EXT_DIR="${HOME}/nara-extension"
+      if [ ! -f "${EXT_DIR}/manifest.json" ] && command -v unzip >/dev/null 2>&1; then
+        ZIP_TMP="$(mktemp "${TMP_BASE}/nara-ext.XXXXXX")"
+        EXT_URL="https://github.com/${REPO}/releases/latest/download/nara-extension.zip"
+        echo "  -> downloading Chrome extension into ${EXT_DIR}..."
+        if curl -fsSL "${EXT_URL}" -o "${ZIP_TMP}" 2>/dev/null && [ -s "${ZIP_TMP}" ]; then
+          mkdir -p "${EXT_DIR}"
+          if unzip -oq "${ZIP_TMP}" -d "${EXT_DIR}" >/dev/null 2>&1; then
+            echo "  [ok] extension ready at: ${EXT_DIR}"
+          fi
+        fi
+        rm -f "${ZIP_TMP}"
+      fi
+      echo ""
+      echo "To finish loading Nara in Chrome:"
+      echo "  1. Open chrome://extensions"
+      echo "  2. Enable Developer mode (top-right) -> Load unpacked -> select: ${EXT_DIR}"
+      echo "  3. Click the puzzle icon in Chrome toolbar -> Pin Nara -> click Nara icon"
+    fi
     exit "${rc}"
   fi
   rm -f "${TMP}"
