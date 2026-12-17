@@ -1,5 +1,5 @@
-// Tampilan (tema, aksen, font, ukuran) — dipasang sebelum render biar gak kedip.
-// Bawaan: tema ikut sistem, aksen kunyit (warna Nara), UI sans + jawaban serif, 14px
+// Appearance (theme, accent color, font, size) — applied before render to prevent flicker.
+// Default: system theme, turmeric accent (Nara brand), sans UI + serif replies, 14px
 const UI_DEFAULT = { theme: "system", accent: "#e3a21a", font: "claude", fontCustom: "", size: 14 };
 const FONTS = {
   sans: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',

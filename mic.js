@@ -1,8 +1,8 @@
-// Side panel gak bisa nampilin prompt izin mikrofon, jadi izinnya diminta sekali di tab ini.
+// Side panels cannot show Chrome's mic permission prompt directly, so request it once in a tab.
 navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => {
   s.getTracks().forEach((t) => t.stop());
-  document.getElementById("s").textContent = "Sip, mikrofon udah diizinin. Tab ini nutup sendiri…";
+  document.getElementById("s").textContent = "Microphone allowed. Closing this tab…";
   setTimeout(() => window.close(), 1200);
 }).catch((e) => {
-  document.getElementById("s").textContent = "Izin ditolak (" + e.name + "). Buka ikon gembok di address bar → Mikrofon → Izinkan, terus refresh.";
+  document.getElementById("s").textContent = "Permission denied (" + e.name + "). Click the lock icon in the address bar → Microphone → Allow, then refresh.";
 });

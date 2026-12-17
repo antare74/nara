@@ -201,7 +201,7 @@ pub fn connect_panel() -> io::Result<(Box<dyn Read + Send>, Box<dyn Write + Send
 
     Err(io::Error::new(
         ErrorKind::NotFound,
-        "panel agy di Chrome belum kebuka. Buka Chrome, tekan Alt+G sekali, terus coba lagi",
+        "Nara side panel in Chrome is not open. Open Chrome, press Alt+G once, then try again.",
     ))
 }
 

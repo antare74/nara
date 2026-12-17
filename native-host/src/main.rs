@@ -10,7 +10,7 @@ use std::process;
 
 fn print_help() {
     println!(
-        "nara-host {}\n\nUsage:\n  nara-host             Setup interaktif (atau native host saat dipanggil Chrome)\n  nara-host setup       Pasang native host, install agy jika belum ada, & cek login\n  nara-host uninstall   Hapus native host, cache, & MCP browser\n  nara-host mcp         Jalankan server MCP browser (dipanggil agy)\n  nara-host host        Jalankan Chrome Native Messaging host\n  nara-host --version   Tampilkan versi",
+        "nara-host {}\n\nUsage:\n  nara-host             Interactive setup (or native host when launched by Chrome)\n  nara-host setup       Install native host, install agy if missing, & check sign-in\n  nara-host uninstall   Remove native host, cache, & browser MCP server\n  nara-host mcp         Run browser MCP server (invoked by agy)\n  nara-host host        Run Chrome Native Messaging host\n  nara-host --version   Show version",
         env!("CARGO_PKG_VERSION")
     );
 }

@@ -9,7 +9,7 @@ use crate::util;
 
 fn pause_if_needed(pause_on_win: bool) {
     if pause_on_win && cfg!(windows) {
-        print!("\nTekan Enter untuk menutup...");
+        print!("\nPress Enter to close...");
         let _ = io::stdout().flush();
         let mut buf = String::new();
         let _ = io::stdin().lock().read_line(&mut buf);
@@ -50,7 +50,7 @@ fn ensure_agy() -> Option<PathBuf> {
     if let Some(p) = util::find_agy() {
         return Some(p);
     }
-    println!("  -> Antigravity CLI (agy) belum terpasang, memasang...");
+    println!("  -> Antigravity CLI (agy) is not installed, installing...");
     #[cfg(windows)]
     let status = Command::new("powershell")
         .args([
@@ -67,7 +67,7 @@ fn ensure_agy() -> Option<PathBuf> {
         .status();
 
     if let Err(e) = status {
-        eprintln!("Gagal menjalankan installer agy: {e}");
+        eprintln!("Failed to run agy installer: {e}");
     }
     util::find_agy()
 }
@@ -183,7 +183,7 @@ fn register_mcp(agy: &Path, target: &Path) {
     let _ = util::no_window(&mut Command::new(agy))
         .args(["mcp", "enable", "browser"])
         .output();
-    println!("  [ok] agy di terminal bisa pakai alat browser");
+    println!("  [ok] agy CLI can now control Chrome via the browser MCP server");
 
     if let Ok(out) = util::no_window(&mut Command::new(agy))
         .args(["mcp", "list"])
@@ -200,7 +200,7 @@ fn register_mcp(agy: &Path, target: &Path) {
             let _ = util::no_window(&mut Command::new(agy))
                 .args(["mcp", "disable", "chrome"])
                 .output();
-            println!("  [ok] MCP Playwright lama dimatiin (alat browser sekarang dari agy Panel)");
+            println!("  [ok] disabled legacy Playwright MCP (browser tools are now provided by Nara)");
         }
     }
 }
@@ -210,22 +210,22 @@ pub fn run(pause_on_win: bool) -> i32 {
 
     let target = match install_self() {
         Ok(p) => {
-            println!("  [ok] host terpasang: {}", p.display());
+            println!("  [ok] host installed: {}", p.display());
             p
         }
         Err(e) => {
-            eprintln!("Gagal memasang nara-host: {e}");
+            eprintln!("Failed to install nara-host: {e}");
             pause_if_needed(pause_on_win);
             return 1;
         }
     };
 
     let Some(agy) = ensure_agy() else {
-        eprintln!("Antigravity CLI (agy) belum terpasang.");
+        eprintln!("Antigravity CLI (agy) is not installed.");
         if cfg!(windows) {
-            eprintln!("Pasang manual di PowerShell: irm https://antigravity.google/cli/install.ps1 | iex");
+            eprintln!("Install manually in PowerShell: irm https://antigravity.google/cli/install.ps1 | iex");
         } else {
-            eprintln!("Pasang manual di Terminal: curl -fsSL https://antigravity.google/cli/install.sh | bash");
+            eprintln!("Install manually in Terminal: curl -fsSL https://antigravity.google/cli/install.sh | bash");
         }
         pause_if_needed(pause_on_win);
         return 1;
@@ -233,7 +233,7 @@ pub fn run(pause_on_win: bool) -> i32 {
     println!("  [ok] agy: {}", agy.display());
 
     if let Err(e) = register_hosts(&target) {
-        eprintln!("Gagal mendaftarkan Native Messaging Host: {e}");
+        eprintln!("Failed to register Native Messaging Host: {e}");
         pause_if_needed(pause_on_win);
         return 1;
     }
@@ -241,16 +241,16 @@ pub fn run(pause_on_win: bool) -> i32 {
     register_mcp(&agy, &target);
 
     if util::check_login(&agy) {
-        println!("  [ok] agy sudah login");
+        println!("  [ok] agy is signed in");
     } else {
-        println!("  -> membuka login akun Antigravity (agy)...");
+        println!("  -> opening Antigravity (agy) sign-in...");
         let _ = Command::new(&agy).arg("login").status();
     }
 
     println!();
-    println!("Setup selesai!");
-    println!("Kalau belum load extension: chrome://extensions -> Developer mode -> Load unpacked");
-    println!("Panel Nara di Chrome akan otomatis tersambung dalam beberapa detik (Alt+G).");
+    println!("Setup complete!");
+    println!("If the extension isn't loaded yet: chrome://extensions -> Developer mode -> Load unpacked");
+    println!("The Nara panel in Chrome will connect automatically within a few seconds (Alt+G).");
     pause_if_needed(pause_on_win);
     0
 }
@@ -274,14 +274,14 @@ pub fn uninstall() -> i32 {
                 .args(["delete", &reg_key, "/f"])
                 .output();
             if res.map(|o| o.status.success()).unwrap_or(false) {
-                println!("  [ok] hapus registry -> {rel}");
+                println!("  [ok] removed registry entry -> {rel}");
             }
         }
         let target = util::install_bin_path();
         if let Some(dir) = target.parent() {
             let manifest_path = dir.join(format!("{}.json", util::HOST_NAME));
             if manifest_path.exists() && fs::remove_file(&manifest_path).is_ok() {
-                println!("  [ok] hapus manifest -> {}", manifest_path.display());
+                println!("  [ok] removed manifest -> {}", manifest_path.display());
             }
         }
     }
@@ -320,7 +320,7 @@ pub fn uninstall() -> i32 {
                 .join("NativeMessagingHosts")
                 .join(format!("{}.json", util::HOST_NAME));
             if mf.exists() && fs::remove_file(&mf).is_ok() {
-                println!("  [ok] hapus native host -> {b}");
+                println!("  [ok] removed native host -> {b}");
             }
         }
     }
@@ -330,13 +330,13 @@ pub fn uninstall() -> i32 {
             .args(["mcp", "remove", "browser"])
             .output();
         if res.map(|o| o.status.success()).unwrap_or(false) {
-            println!("  [ok] hapus MCP browser dari agy");
+            println!("  [ok] removed browser MCP server from agy");
         }
     }
 
     let state = util::state_dir();
     if state.exists() && fs::remove_dir_all(&state).is_ok() {
-        println!("  [ok] hapus cache -> {}", state.display());
+        println!("  [ok] removed cache -> {}", state.display());
     }
 
     let target = util::install_bin_path();
@@ -356,10 +356,10 @@ pub fn uninstall() -> i32 {
                 let _ = util::no_window(&mut Command::new("cmd"))
                     .args(["/C", &cmd_line])
                     .spawn();
-                println!("  [ok] binary akan terhapus otomatis sesudah proses selesai: {}", target.display());
+                println!("  [ok] binary scheduled for removal on exit: {}", target.display());
             } else {
                 if !target.exists() {
-                    println!("  [ok] hapus binary -> {}", target.display());
+                    println!("  [ok] removed binary -> {}", target.display());
                 }
                 let _ = fs::remove_dir(dir);
             }
@@ -368,14 +368,14 @@ pub fn uninstall() -> i32 {
     #[cfg(not(windows))]
     {
         if target.exists() && fs::remove_file(&target).is_ok() {
-            println!("  [ok] hapus binary -> {}", target.display());
+            println!("  [ok] removed binary -> {}", target.display());
         }
     }
 
     println!();
-    println!("Uninstall selesai!");
-    println!("Sisa opsional:");
-    println!("  1. Hapus ekstensi di chrome://extensions -> Nara -> Remove");
-    println!("  2. Logout akun agy (jika perlu): agy logout");
+    println!("Uninstall complete!");
+    println!("Optional cleanup:");
+    println!("  1. Remove extension at chrome://extensions -> Nara -> Remove");
+    println!("  2. Sign out of agy if desired: agy logout");
     0
 }

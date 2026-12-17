@@ -1,19 +1,19 @@
-# Nara - setup sekali jalan (Windows).
-# Bisa dijalankan dari repo (.\setup.ps1) atau langsung via:
+# Nara - one-step setup (Windows).
+# Run from the repo (.\setup.ps1) or directly via:
 #   irm https://raw.githubusercontent.com/antare74/nara/main/setup.ps1 | iex
 $ErrorActionPreference = "Stop"
 
 $DIR = if ($PSScriptRoot) { $PSScriptRoot } else { $null }
 $REPO = "antare74/nara"
-$EXT_ID = "bnphldjahaddbdkgffnondpbjfidonha"   # tetap, dari "key" di manifest.json
+$EXT_ID = "bnphldjahaddbdkgffnondpbjfidonha"   # fixed extension ID from manifest.json "key"
 $HOST_NAME = "com.agypanel.host"
 
-# 1. Pakai binary Rust lokal jika tersedia (atau build jika cargo terpasang)
+# 1. Use local Rust binary if available (or build if cargo is installed)
 if ($DIR -and (Test-Path (Join-Path $DIR "native-host\Cargo.toml"))) {
   $rustBin = Join-Path $DIR "native-host\target\release\nara-host.exe"
   $cargo = Get-Command cargo -ErrorAction SilentlyContinue
   if (-not (Test-Path $rustBin) -and $cargo) {
-    Write-Host "  -> membangun nara-host (Rust)..."
+    Write-Host "  -> building nara-host (Rust)..."
     & $cargo.Source build --release --manifest-path (Join-Path $DIR "native-host\Cargo.toml")
   }
   if (Test-Path $rustBin) {
@@ -22,11 +22,11 @@ if ($DIR -and (Test-Path (Join-Path $DIR "native-host\Cargo.toml"))) {
   }
 }
 
-# 2. Download binary release resmi (tanpa butuh Python / Rust)
+# 2. Download official release binary (zero Python / Rust required)
 $tmpExe = Join-Path $env:TEMP ("nara-host-" + $PID + ".exe")
 $dlUrl = "https://github.com/$REPO/releases/latest/download/nara-host-windows-x64.exe"
 try {
-  Write-Host "  -> mengunduh nara-host-windows-x64.exe..."
+  Write-Host "  -> downloading nara-host-windows-x64.exe..."
   Invoke-WebRequest -Uri $dlUrl -OutFile $tmpExe -UseBasicParsing
   if ((Test-Path $tmpExe) -and ((Get-Item $tmpExe).Length -gt 0)) {
     & $tmpExe setup
@@ -38,10 +38,10 @@ try {
   Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
 }
 
-# 3. Fallback ke host Python lokal jika berjalan di dalam repo
+# 3. Fallback to local Python host when running inside a cloned repo
 if (-not $DIR -or -not (Test-Path (Join-Path $DIR "host\agy_host.py"))) {
-  Write-Host "Gagal mengunduh binary release ($REPO) dan file repo lokal tidak ditemukan." -ForegroundColor Red
-  Write-Host "Clone repo dulu: git clone https://github.com/$REPO.git ; cd nara ; .\setup.ps1"
+  Write-Host "Failed to download release binary ($REPO) and local repo files were not found." -ForegroundColor Red
+  Write-Host "Clone the repo first: git clone https://github.com/$REPO.git ; cd nara ; .\setup.ps1"
   exit 1
 }
 
@@ -107,29 +107,29 @@ $pyExe = Resolve-Python
 if (-not $pyExe) {
   $winget = Get-Command winget -ErrorAction SilentlyContinue
   if ($winget) {
-    Write-Host "  -> Python 3 belum ketemu, memasang via winget..."
+    Write-Host "  -> Python 3 not found, installing via winget..."
     & $winget.Source install -e --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements --silent | Out-Null
     Refresh-Path
     $pyExe = Resolve-Python
   }
 }
 if (-not $pyExe) {
-  Write-Host "Python 3 belum terpasang." -ForegroundColor Red
-  Write-Host "Pasang dulu dari https://www.python.org/downloads/ (centang 'Add python.exe to PATH'), lalu ulangi setup.ps1"
+  Write-Host "Python 3 is not installed." -ForegroundColor Red
+  Write-Host "Install it from https://www.python.org/downloads/ (check 'Add python.exe to PATH'), then re-run setup.ps1"
   exit 1
 }
 Write-Host "  [ok] Python: $pyExe"
 
 $agyCmd = Get-Command agy -ErrorAction SilentlyContinue
 if (-not $agyCmd) {
-  Write-Host "  -> Antigravity CLI (agy) belum terpasang, memasang..."
+  Write-Host "  -> Antigravity CLI (agy) is not installed, installing..."
   irm https://antigravity.google/cli/install.ps1 | iex
   Refresh-Path
   $agyCmd = Get-Command agy -ErrorAction SilentlyContinue
 }
 if (-not $agyCmd) {
-  Write-Host "Antigravity CLI (agy) gagal dipasang otomatis." -ForegroundColor Red
-  Write-Host "Jalankan manual di PowerShell:"
+  Write-Host "Failed to install Antigravity CLI (agy) automatically." -ForegroundColor Red
+  Write-Host "Run manually in PowerShell:"
   Write-Host "  irm https://antigravity.google/cli/install.ps1 | iex"
   exit 1
 }
@@ -183,12 +183,12 @@ if ($n -eq 0) {
 $mcpScript = Join-Path $DIR "host\browser_mcp.py"
 & $agyExe mcp add browser $pyExe -I $mcpScript | Out-Null
 & $agyExe mcp enable browser | Out-Null
-Write-Host "  [ok] agy di terminal bisa pakai alat browser"
+Write-Host "  [ok] agy CLI can now control Chrome via the browser MCP server"
 
 $mcpList = & $agyExe mcp list 2>$null
 if ($mcpList -and ($mcpList | Select-String -Pattern "^chrome\s+.*enabled.*playwright")) {
   & $agyExe mcp disable chrome | Out-Null
-  Write-Host "  [ok] MCP Playwright lama dimatiin (alat browser sekarang dari agy Panel)"
+  Write-Host "  [ok] disabled legacy Playwright MCP (browser tools are now provided by Nara)"
 }
 
 $loggedIn = $false
@@ -198,13 +198,13 @@ try {
 } catch {}
 
 if ($loggedIn) {
-  Write-Host "  [ok] agy sudah login"
+  Write-Host "  [ok] agy is signed in"
 } else {
-  Write-Host "  -> membuka login akun Antigravity (agy)..."
+  Write-Host "  -> opening Antigravity (agy) sign-in..."
   & $agyExe login
 }
 
 Write-Host ""
-Write-Host "Setup selesai!"
-Write-Host "Kalau belum load extension: chrome://extensions -> Developer mode -> Load unpacked -> $DIR"
-Write-Host "Panel Nara di Chrome akan otomatis tersambung dalam beberapa detik."
+Write-Host "Setup complete!"
+Write-Host "If the extension isn't loaded yet: chrome://extensions -> Developer mode -> Load unpacked -> $DIR"
+Write-Host "The Nara panel in Chrome will connect automatically within a few seconds."

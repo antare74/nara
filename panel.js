@@ -33,12 +33,12 @@ function copyText(text, btn) {
   navigator.clipboard?.writeText(text).then(() => {
     if (btn) {
       const orig = btn.textContent;
-      btn.textContent = "✓ Tersalin";
+      btn.textContent = "✓ Copied";
       setTimeout(() => { btn.textContent = orig; }, 1400);
     } else {
-      toast("Tersalin ke clipboard");
+      toast("Copied to clipboard");
     }
-  }).catch(() => toast("Gagal menyalin", true));
+  }).catch(() => toast("Failed to copy", true));
 }
 
 // ---------- markdown aman (escape dulu, baru format) ----------
@@ -161,7 +161,7 @@ function md(src) {
       const m = b.match(/^([a-zA-Z0-9_+#.-]*)\n([\s\S]*)$/);
       const lang = m ? m[1] : "";
       const code = (m ? m[2] : b).replace(/\n$/, "");
-      out.push(`<div class="codeblock"><div class="codehead"><span>${lang || "kode"}</span><button type="button" class="copy-code">Salin</button></div><pre><code>${code}</code></pre></div>`);
+      out.push(`<div class="codeblock"><div class="codehead"><span>${lang || "code"}</span><button type="button" class="copy-code">Copy</button></div><pre><code>${code}</code></pre></div>`);
       return;
     }
     const html = mdBlocks(b);
@@ -180,25 +180,25 @@ function fmtTok(n) {
 
 function fmtReset(raw) {
   const m = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})(?:\s+([A-Za-z]+))?$/);
-  if (!m) return "Reset " + raw;
+  if (!m) return "Resets " + raw;
   const [, y, mo, d, h, mi, tz] = m;
   const tzMap = { WIB: "+07:00", WITA: "+08:00", WIT: "+09:00", UTC: "Z", GMT: "Z" };
   const offset = tz ? tzMap[tz.toUpperCase()] : "";
-  if (tz && !offset) return "Reset " + raw;
+  if (tz && !offset) return "Resets " + raw;
   const ts = Date.parse(`${y}-${mo}-${d}T${h}:${mi}:00${offset || ""}`);
-  if (Number.isNaN(ts)) return "Reset " + raw;
+  if (Number.isNaN(ts)) return "Resets " + raw;
   const diff = ts - Date.now();
-  if (diff <= 60_000) return "Reset " + raw;
+  if (diff <= 60_000) return "Resets " + raw;
   const mins = Math.round(diff / 60_000);
   const days = Math.floor(mins / 1440);
   const hours = Math.floor((mins % 1440) / 60);
   const rem = mins % 60;
-  const rel = days > 0 ? (hours > 0 ? `${days} hari ${hours} jam` : `${days} hari`)
-    : hours > 0 ? (rem > 0 ? `${hours} jam ${rem} mnt` : `${hours} jam`)
-    : `${rem} mnt`;
-  const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const rel = days > 0 ? (hours > 0 ? `${days}d ${hours}h` : `${days}d`)
+    : hours > 0 ? (rem > 0 ? `${hours}h ${rem}m` : `${hours}h`)
+    : `${rem}m`;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const shortDate = `${Number(d)} ${months[Number(mo) - 1] || mo} ${h}:${mi}${tz ? " " + tz : ""}`;
-  return `Reset ${rel} lagi · ${shortDate}`;
+  return `Resets in ${rel} · ${shortDate}`;
 }
 
 function quotaLevel(pct, invert = false) {
@@ -250,7 +250,7 @@ function parseUsage(src) {
         continue;
       }
       if (!curGroup) {
-        curGroup = { name: sec === "quota" ? "Kuota" : secTitle, items: [] };
+        curGroup = { name: sec === "quota" ? "Quota" : secTitle, items: [] };
         out.groups.push(curGroup);
       }
       const kv = text.match(/^([^:]+):\s*(.+)$/);
@@ -272,27 +272,27 @@ function parseUsage(src) {
 }
 
 const QUOTA_LABEL = {
-  "Weekly Limit Remaining": "Limit Mingguan",
-  "Five Hour Limit Remaining": "Limit 5 Jam",
+  "Weekly Limit Remaining": "Weekly Limit",
+  "Five Hour Limit Remaining": "5-Hour Limit",
 };
 function renderUsageCard(u) {
-  const parts = [`<div class="usage-card"><div class="usage-head"><span>✦ Pemakaian &amp; Kuota</span><button type="button" class="mini-act usage-refresh" title="Perbarui data pemakaian">↻ Perbarui</button></div>`];
+  const parts = [`<div class="usage-card"><div class="usage-head"><span>✦ Usage &amp; Quota</span><button type="button" class="mini-act usage-refresh" title="Refresh usage data">↻ Refresh</button></div>`];
 
   if (u.context || u.total != null || u.sessionExtras.length) {
-    parts.push(`<div class="usage-sec"><div class="usage-sec-title">Sesi ini</div>`);
+    parts.push(`<div class="usage-sec"><div class="usage-sec-title">Current Session</div>`);
     if (u.context) {
       const { used, size, pct } = u.context;
       const lvl = quotaLevel(pct, true);
       const w = Math.max(0, Math.min(100, pct));
       parts.push(
-        `<div class="usage-metric"><span>Konteks sesi</span><strong>${fmtTok(used)} / ${fmtTok(size)} (${pct}%)</strong></div>` +
+        `<div class="usage-metric"><span>Session context</span><strong>${fmtTok(used)} / ${fmtTok(size)} (${pct}%)</strong></div>` +
         `<div class="ubar"><div class="ubar-fill ${lvl}" style="width:${w}%"></div></div>`
       );
     }
     if (u.total != null || (u.context && u.context.used > 0)) {
       const compactBtn = u.context && u.context.used > 0
-        ? `<button type="button" class="mini-act usage-compact" title="Ringkas riwayat chat biar konteks lebih lega">🗜️ Ringkas</button>` : "";
-      const totText = u.total != null ? `<span>Total token: <strong>${fmtTok(u.total)}</strong></span>` : "<span></span>";
+        ? `<button type="button" class="mini-act usage-compact" title="Compact chat history to free up context">🗜️ Compact</button>` : "";
+      const totText = u.total != null ? `<span>Total tokens: <strong>${fmtTok(u.total)}</strong></span>` : "<span></span>";
       parts.push(`<div class="usage-foot">${totText}${compactBtn}</div>`);
     }
     if (u.sessionExtras.length) {
@@ -304,7 +304,7 @@ function renderUsageCard(u) {
   }
 
   if (u.groups.some((g) => g.items.length)) {
-    parts.push(`<div class="usage-sec"><div class="usage-sec-title">Kuota Akun</div>`);
+    parts.push(`<div class="usage-sec"><div class="usage-sec-title">Account Quota</div>`);
     for (const g of u.groups) {
       if (!g.items.length) continue;
       parts.push(`<div class="quota-group"><div class="quota-gtitle">${esc(g.name)}</div>`);
@@ -341,8 +341,8 @@ function updateUsagePill(used, size) {
   btn.classList.toggle("warn", pct >= 65 && pct < 85);
   btn.classList.toggle("danger", pct >= 85);
   btn.title = size > 0
-    ? `Konteks: ${fmtTok(used)} / ${fmtTok(size)} token (${pct}%) · Klik buat cek /usage`
-    : "Konteks sesi · Klik buat cek /usage & kuota";
+    ? `Context: ${fmtTok(used)} / ${fmtTok(size)} tokens (${pct}%) · Click to check /usage`
+    : "Session context · Click to check /usage & quota";
 }
 
 function renderPlan(entries) {
@@ -355,7 +355,7 @@ function renderPlan(entries) {
   const pct = Math.round((done / total) * 100);
   const ico = { completed: "✓", in_progress: "●", pending: "○" };
   planEl.innerHTML =
-    `<div class="plan-head"><span>📋 Rencana</span><span class="plan-stat">${done}/${total}</span></div>` +
+    `<div class="plan-head"><span>📋 Plan</span><span class="plan-stat">${done}/${total}</span></div>` +
     `<div class="ubar"><div class="ubar-fill ok" style="width:${pct}%"></div></div>` +
     `<ul class="plan-list">${entries.map((e) => {
       const st = ["completed", "in_progress"].includes(e.status) ? e.status : "pending";
@@ -379,7 +379,7 @@ function add(el) {
   return el;
 }
 function div(cls, html) { const d = document.createElement("div"); d.className = cls; if (html != null) d.innerHTML = html; return d; }
-const stripCtx = (t) => t.replace(/\s*\[Tab aktif[^\]]*\]\s*/g, "\n").trim();
+const stripCtx = (t) => t.replace(/\s*\[(Tab aktif|Active tab)[^\]]*\]\s*/g, "\n").trim();
 
 function setUser(el, text, names) {
   el.textContent = text;
@@ -388,7 +388,7 @@ function setUser(el, text, names) {
 
 function showTyping() {
   if (replaying || typingEl) return;
-  typingEl = add(div("typing", '<span class="dots"><span></span><span></span><span></span></span><span>Nara lagi mikir…</span>'));
+  typingEl = add(div("typing", '<span class="dots"><span></span><span></span><span></span></span><span>Nara is thinking…</span>'));
 }
 function hideTyping() {
   if (!typingEl) return;
@@ -401,7 +401,7 @@ function finishThoughts() {
     if (t.done) continue;
     t.done = true;
     const sec = t.startedAt ? Math.round((Date.now() - t.startedAt) / 1000) : 0;
-    t.summary.textContent = sec >= 1 ? `Pikiran Nara · ${sec} dtk` : "Pikiran Nara";
+    t.summary.textContent = sec >= 1 ? `Nara's thoughts · ${sec}s` : "Nara's thoughts";
   }
 }
 
@@ -429,26 +429,26 @@ function scheduleMd(m) {
 }
 
 const LABEL = {
-  read_page: () => "Baca halaman", get_page_text: () => "Ambil teks halaman", screenshot: () => "Screenshot",
-  click: (a) => `Klik ${a.text ? `"${a.text}"` : a.ref || `(${a.x}, ${a.y})`}`, fill: (a) => `Isi ${Object.keys(a.fields || {}).join(", ")}`, type: (a) => `Ketik "${(a.text || "").slice(0, 40)}"`,
-  key: (a) => `Tekan ${a.keys}`, scroll: (a) => `Scroll ${a.direction}`, navigate: (a) => `Buka ${a.url}`,
-  new_tab: (a) => `Tab baru: ${a.url}`, switch_tab: (a) => `Pindah ke tab ${a.tabId}`, tabs_list: () => "Liat tab grup Nara",
-  javascript: () => "Jalanin JavaScript", wait: (a) => `Tunggu ${a.seconds} dtk`,
-  sheet_read: (a) => `Baca sheet${a.range ? " " + a.range : ""}`, sheet_write: (a) => `Isi sheet mulai ${a.cell}`,
-  find: (a) => `Cari "${a.query}"`, form_input: (a) => `Isi ${a.ref} = ${a.value}`, hover: (a) => `Hover ${a.ref || `(${a.x}, ${a.y})`}`,
-  drag: (a) => `Drag ${a.ref || "titik"} → ${a.to_ref || "titik"}`, upload_file: (a) => `Upload ${(a.paths || []).map((p) => p.split(/[\\/]/).pop()).join(", ")}`,
-  read_console: () => "Baca console", read_network: () => "Liat request jaringan", close_tab: (a) => `Tutup tab ${a.tabId}`,
-  resize_window: (a) => `Ubah jendela ${a.width}x${a.height}`,
-  batch: (a) => `Batch ${(a.actions || []).length} aksi`,
+  read_page: () => "Read page", get_page_text: () => "Get page text", screenshot: () => "Screenshot",
+  click: (a) => `Click ${a.text ? `"${a.text}"` : a.ref || `(${a.x}, ${a.y})`}`, fill: (a) => `Fill ${Object.keys(a.fields || {}).join(", ")}`, type: (a) => `Type "${(a.text || "").slice(0, 40)}"`,
+  key: (a) => `Press ${a.keys}`, scroll: (a) => `Scroll ${a.direction}`, navigate: (a) => `Open ${a.url}`,
+  new_tab: (a) => `New tab: ${a.url}`, switch_tab: (a) => `Switch to tab ${a.tabId}`, tabs_list: () => "List Nara group tabs",
+  javascript: () => "Run JavaScript", wait: (a) => `Wait ${a.seconds}s`,
+  sheet_read: (a) => `Read sheet${a.range ? " " + a.range : ""}`, sheet_write: (a) => `Write sheet at ${a.cell}`,
+  find: (a) => `Find "${a.query}"`, form_input: (a) => `Set ${a.ref} = ${a.value}`, hover: (a) => `Hover ${a.ref || `(${a.x}, ${a.y})`}`,
+  drag: (a) => `Drag ${a.ref || "point"} → ${a.to_ref || "point"}`, upload_file: (a) => `Upload ${(a.paths || []).map((p) => p.split(/[\\/]/).pop()).join(", ")}`,
+  read_console: () => "Read console", read_network: () => "View network requests", close_tab: (a) => `Close tab ${a.tabId}`,
+  resize_window: (a) => `Resize window ${a.width}x${a.height}`,
+  batch: (a) => `Batch ${(a.actions || []).length} actions`,
   look: (a) => {
     const map = {
-      page: "Baca halaman", all: "Baca seluruh halaman", find: a.query ? `Cari "${a.query}"` : "Cari elemen",
-      text: "Ambil teks halaman", screenshot: "Screenshot", sheet: `Baca sheet${a.range ? " " + a.range : ""}`,
-      tabs: "Liat tab grup Nara", console: "Baca console", network: "Liat request jaringan",
+      page: "Read page", all: "Read entire page", find: a.query ? `Find "${a.query}"` : "Find elements",
+      text: "Get page text", screenshot: "Screenshot", sheet: `Read sheet${a.range ? " " + a.range : ""}`,
+      tabs: "List Nara group tabs", console: "Read console", network: "View network requests",
     };
-    return map[a.what || "page"] || "Liat halaman";
+    return map[a.what || "page"] || "Inspect page";
   },
-  act: (a) => `Jalanin ${Array.isArray(a.actions) ? a.actions.length : 1} aksi`,
+  act: (a) => `Run ${Array.isArray(a.actions) ? a.actions.length : 1} actions`,
 };
 const toolLabel = (ev) => LABEL[ev.name]?.(ev.args || {}) ?? `${ev.name}${ev.args?.CommandLine ? ": " + ev.args.CommandLine : ""}`;
 
@@ -469,7 +469,7 @@ function onEvent(ev) {
       finishThoughts();
       let m = agentMsgs.get(ev.id);
       if (!m) {
-        const el = add(div("msg agent", `<div class="agent-body"></div><div class="msg-actions"><button type="button" class="copy-msg" title="Salin jawaban">Salin</button></div>`));
+        const el = add(div("msg agent", `<div class="agent-body"></div><div class="msg-actions"><button type="button" class="copy-msg" title="Copy reply">Copy</button></div>`));
         el.dataset.msgId = ev.id;
         m = { el, body: el.querySelector(".agent-body"), text: "" };
         agentMsgs.set(ev.id, m);
@@ -484,7 +484,7 @@ function onEvent(ev) {
       if (!t) {
         const d = add(document.createElement("details"));
         d.className = "thought";
-        d.innerHTML = "<summary>Mikir…</summary><div></div>";
+        d.innerHTML = "<summary>Thinking…</summary><div></div>";
         t = { details: d, summary: d.querySelector("summary"), body: d.querySelector("div"), startedAt: replaying ? null : Date.now(), done: false };
         thoughts.set(ev.id, t);
       }
@@ -514,12 +514,12 @@ function onEvent(ev) {
         } else {
           raw = JSON.stringify(args, null, 2);
         }
-        t.querySelector(".tool-args").textContent = raw.length > 1500 ? raw.slice(0, 1500) + "\n… (dipotong)" : raw;
+        t.querySelector(".tool-args").textContent = raw.length > 1500 ? raw.slice(0, 1500) + "\n… (truncated)" : raw;
       }
       if ((ev.status === "completed" || ev.status === "failed") && rec.startedAt && !rec.done) {
         rec.done = true;
         const ms = Math.max(1, Date.now() - rec.startedAt);
-        t.querySelector(".tool-dur").textContent = ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} dtk`;
+        t.querySelector(".tool-dur").textContent = ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)}s`;
       }
       t.classList.remove("run", "ok", "fail");
       t.classList.add(ev.status === "completed" ? "ok" : ev.status === "failed" ? "fail" : "run");
@@ -527,7 +527,7 @@ function onEvent(ev) {
     }
     case "perm": {
       hideTyping();
-      const c = add(div("card", `<div class="q">Nara minta izin</div><div class="d"></div><div class="row"></div>`));
+      const c = add(div("card", `<div class="q">Nara requests permission</div><div class="d"></div><div class="row"></div>`));
       c.querySelector(".d").textContent = ev.title;
       const row = c.querySelector(".row");
       for (const o of ev.options) {
@@ -546,20 +546,20 @@ function onEvent(ev) {
       if (!c) break;
       c.classList.add("answered");
       const dec = c.querySelector(".decision") || c.appendChild(div("decision"));
-      dec.textContent = "✓ " + (ev.label || "Selesai");
+      dec.textContent = "✓ " + (ev.label || "Done");
       break;
     }
     case "site": {
       hideTyping();
       const c = add(div("card", `<div class="q"></div><div class="d"></div><div class="row">
-        <button type="button" class="primary" data-c="once">Izinkan aksi ini</button>
-        <button type="button" data-c="always">Selalu izinkan di situs ini</button>
-        <button type="button" data-c="deny">Tolak</button></div>`));
-      c.querySelector(".q").textContent = `Izinkan Nara bertindak di ${ev.host}?`;
+        <button type="button" class="primary" data-c="once">Allow this action</button>
+        <button type="button" data-c="always">Always allow on this site</button>
+        <button type="button" data-c="deny">Deny</button></div>`));
+      c.querySelector(".q").textContent = `Allow Nara to act on ${ev.host}?`;
       if (ev.action === "upload_file") c.querySelector('[data-c="always"]').remove();
-      c.querySelector(".d").textContent = ev.action === "upload_file" ? `Nara mau upload file dari komputer lu ke situs ini: ${ev.detail}`
-        : ev.action === "javascript" ? "Nara mau jalanin JavaScript di halaman ini."
-        : "Nara mau klik, ngetik, atau scroll di halaman ini. Ganti ke mode ⚡ Otomatis kalau gak mau ditanya terus.";
+      c.querySelector(".d").textContent = ev.action === "upload_file" ? `Nara wants to upload a local file to this site: ${ev.detail}`
+        : ev.action === "javascript" ? "Nara wants to run JavaScript on this page."
+        : "Nara wants to click, type, or scroll on this page. Switch to ⚡ Auto mode to stop asking.";
       c.querySelectorAll("button").forEach((b) => (b.onclick = () => port.postMessage({ type: "site", id: ev.id, choice: b.dataset.c })));
       cards.set(ev.id, c);
       break;
@@ -569,12 +569,12 @@ function onEvent(ev) {
       if (!c) break;
       c.classList.add("answered");
       const dec = c.querySelector(".decision") || c.appendChild(div("decision"));
-      dec.textContent = ev.choice === "always" ? "✓ Selalu diizinkan di situs ini"
-        : ev.choice === "once" ? "✓ Diizinkan sekali" : "✕ Ditolak";
+      dec.textContent = ev.choice === "always" ? "✓ Always allowed on this site"
+        : ev.choice === "once" ? "✓ Allowed once" : "✕ Denied";
       break;
     }
     case "title": $("title").textContent = ev.text; break;
-    case "loaded": add(div("sys")).textContent = "— sesi dilanjutin —"; break;
+    case "loaded": add(div("sys")).textContent = "— session resumed —"; break;
     case "error": {
       hideTyping();
       const e = add(div("err"));
@@ -585,7 +585,7 @@ function onEvent(ev) {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "retry-btn err-btn";
-        b.textContent = "Coba sambung lagi";
+        b.textContent = "Reconnect";
         e.appendChild(b);
       }
       break;
@@ -597,7 +597,7 @@ function onEvent(ev) {
     case "reset": resetUI(); break;
     case "config": showConfig(ev); break;
     case "sessions": sessions = ev.list; home = ev.home; curSession = ev.current; renderHist(); break;
-    case "sessions_error": $("histList").innerHTML = `<div class="muted pad">Gagal memuat riwayat: ${esc(ev.text || "error")}</div>`; break;
+    case "sessions_error": $("histList").innerHTML = `<div class="muted pad">Failed to load history: ${esc(ev.text || "error")}</div>`; break;
   }
 }
 
@@ -671,21 +671,21 @@ log.addEventListener("click", (e) => {
   const retry = e.target.closest(".retry-btn");
   if (retry) {
     retry.disabled = true;
-    retry.textContent = "Menyambung…";
+    retry.textContent = "Connecting…";
     port.postMessage({ type: "reconnect" });
     return;
   }
 
   const refresh = e.target.closest(".usage-refresh");
   if (refresh) {
-    if (busy) toast("Tunggu Nara selesai dulu", true);
+    if (busy) toast("Wait for Nara to finish first", true);
     else sendCmd("/usage");
     return;
   }
 
   const compact = e.target.closest(".usage-compact");
   if (compact) {
-    if (busy) toast("Tunggu Nara selesai dulu", true);
+    if (busy) toast("Wait for Nara to finish first", true);
     else sendCmd("/compact");
   }
 });
@@ -693,12 +693,12 @@ log.addEventListener("click", (e) => {
 log.addEventListener("scroll", updateJump);
 $("jumpBottom").onclick = () => log.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
 
-// ---------- layar wajib install agy ----------
+// ---------- mandatory agy setup gate ----------
 const GATE_TITLES = {
-  no_agy: { badge: "agy belum terpasang", title: "Pasang Antigravity CLI (agy) dulu" },
-  no_host: { badge: "Jembatan belum aktif", title: "Sambungkan Nara ke agy" },
-  need_login: { badge: "Belum login", title: "Login ke agy dulu" },
-  error: { badge: "Koneksi terputus", title: "Gagal menyambung ke agy" },
+  no_agy: { badge: "agy not installed", title: "Install Antigravity CLI (agy)" },
+  no_host: { badge: "Host not connected", title: "Connect Nara to agy" },
+  need_login: { badge: "Not signed in", title: "Sign in to agy" },
+  error: { badge: "Disconnected", title: "Failed to connect to agy" },
 };
 function probeGate() {
   if (connState.state === "blocked" && !document.hidden) {
@@ -722,7 +722,7 @@ function cmdRow(cmd) {
   const cp = document.createElement("button");
   cp.type = "button";
   cp.className = "gate-copy";
-  cp.textContent = "Salin";
+  cp.textContent = "Copy";
   cp.onclick = () => copyText(cmd, cp);
   row.append(code, cp);
   return row;
@@ -747,8 +747,8 @@ function renderGate(c = connState) {
   if (c.state === "checking") {
     inner.innerHTML =
       '<div class="gate-checking"><svg class="mark big" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5c.6 5.6 4.9 9.9 10.5 10.5-5.6.6-9.9 4.9-10.5 10.5C11.4 16.9 7.1 12.6 1.5 12 7.1 11.4 11.4 7.1 12 1.5z" fill="currentColor"/></svg>' +
-      '<h2>Mengecek Antigravity CLI (agy)…</h2>' +
-      '<p class="muted">Nara memastikan agy terpasang & siap dipakai.</p></div>';
+      '<h2>Checking Antigravity CLI (agy)…</h2>' +
+      '<p class="muted">Verifying that agy is installed and ready.</p></div>';
     gate.replaceChildren(inner);
     return;
   }
@@ -761,12 +761,12 @@ function renderGate(c = connState) {
   h2.textContent = info.title;
   const desc = document.createElement("p");
   desc.className = "muted";
-  desc.textContent = "Nara memakai kuota & semua model dari Antigravity CLI (agy) di komputermu. Jalankan 1 perintah ini, panel akan otomatis tersambung.";
+  desc.textContent = "Nara uses your local Antigravity CLI (agy) quota & models. Complete setup once and this panel connects automatically.";
   head.append(badge, h2, desc);
 
   const osSeg = div("seg gate-os");
   osSeg.setAttribute("role", "radiogroup");
-  osSeg.setAttribute("aria-label", "Pilih sistem operasi");
+  osSeg.setAttribute("aria-label", "Select operating system");
   for (const [v, lbl] of [["win", "Windows"], ["mac", "macOS"], ["linux", "Linux"]]) {
     const b = document.createElement("button");
     b.type = "button";
@@ -778,22 +778,22 @@ function renderGate(c = connState) {
 
   const oneShot = c.reason === "need_login"
     ? {
-      title: "Login akun Antigravity (1 perintah)",
-      note: "Jalankan di terminal/PowerShell, pilih Google atau Enterprise SSO. Panel ini otomatis tersambung begitu login selesai.",
+      title: "Sign in to Antigravity (1 command)",
+      note: "Run in Terminal/PowerShell and choose Google or Enterprise SSO. This panel connects automatically once signed in.",
       cmd: "agy login",
     }
     : gateOs === "win"
       ? {
-        title: "Install otomatis (tanpa Python)",
-        note: "Download lalu double-click. Otomatis install agy, daftar host Chrome, & buka login Google / Enterprise SSO (tanpa Python).",
+        title: "Auto-install (no Python required)",
+        note: "Download and double-click. Installs agy, registers the Chrome host, and opens Google / Enterprise SSO sign-in.",
         dlText: "⬇ Download nara-host.exe",
         dlUrl: "https://github.com/antare74/nara/releases/latest/download/nara-host-windows-x64.exe",
-        cmdLabel: "Atau salin 1 perintah PowerShell:",
+        cmdLabel: "Or copy 1 PowerShell command:",
         cmd: "irm https://raw.githubusercontent.com/antare74/nara/main/setup.ps1 | iex",
       }
       : {
-        title: "Setup otomatis 1 perintah (Terminal)",
-        note: "Paste di Terminal mana saja (tanpa Python). Otomatis pasang agy & daftar jembatan Chrome.",
+        title: "1-command setup (Terminal)",
+        note: "Paste anywhere in Terminal (no Python required). Installs agy and registers the Chrome bridge.",
         cmd: "curl -fsSL https://raw.githubusercontent.com/antare74/nara/main/setup.sh | bash",
       };
 
@@ -829,7 +829,7 @@ function renderGate(c = connState) {
     const qCopy = document.createElement("button");
     qCopy.type = "button";
     qCopy.className = "gate-copy-main";
-    qCopy.textContent = "📋 Salin Perintah";
+    qCopy.textContent = "📋 Copy Command";
     qCopy.onclick = () => copyText(oneShot.cmd, qCopy);
     quick.append(qCmd, qCopy);
   }
@@ -867,16 +867,16 @@ function renderGate(c = connState) {
   manual.open = gateManualOpen;
   manual.ontoggle = () => { gateManualOpen = manual.open; };
   const manualSum = document.createElement("summary");
-  manualSum.textContent = "Atau jalankan langkah manual / dari folder repo";
+  manualSum.textContent = "Or run manual / local repo steps";
   const steps = div("gate-steps");
   steps.append(
-    makeStep(1, "Pasang Antigravity CLI (agy)", gateOs === "win" ? "Jalankan di PowerShell." : gateOs === "mac" ? "Pilih salah satu (curl atau Homebrew)." : "Jalankan di terminal.", installCmds, step1Done),
-    makeStep(2, "Login akun Antigravity (pakai kuota kamu)", "Jalankan sekali, pilih Google atau Enterprise SSO.", ["agy login"], false),
-    makeStep(3, "Daftarkan jembatan Chrome (dari folder repo)", "Jalankan dari folder ekstensi Nara.", setupCmd, step3Done)
+    makeStep(1, "Install Antigravity CLI (agy)", gateOs === "win" ? "Run in PowerShell." : gateOs === "mac" ? "Pick one (curl or Homebrew)." : "Run in terminal.", installCmds, step1Done),
+    makeStep(2, "Sign in to Antigravity (uses your quota)", "Run once, choose Google or Enterprise SSO.", ["agy login"], false),
+    makeStep(3, "Register Chrome bridge (from repo folder)", "Run from the Nara extension folder.", setupCmd, step3Done)
   );
   manual.append(manualSum, steps);
 
-  const live = div("gate-live", '<span class="live-dot" aria-hidden="true"></span><span>Otomatis tersambung begitu setup selesai…</span>');
+  const live = div("gate-live", '<span class="live-dot" aria-hidden="true"></span><span>Auto-connects once setup completes…</span>');
 
   inner.append(head, osSeg, quick, manual, live);
 
@@ -889,10 +889,10 @@ function renderGate(c = connState) {
   const recheck = document.createElement("button");
   recheck.type = "button";
   recheck.className = "gate-btn secondary";
-  recheck.textContent = "↻ Cek ulang sekarang";
+  recheck.textContent = "↻ Check again now";
   recheck.onclick = () => {
     recheck.disabled = true;
-    recheck.textContent = "Mengecek…";
+    recheck.textContent = "Checking…";
     port.postMessage({ type: "reconnect" });
   };
   inner.appendChild(recheck);
@@ -904,7 +904,7 @@ function showConfig(c) {
   const M = MODES[c.mode] || MODES.ask;
   const modeBtn = $("mode");
   modeBtn.textContent = M.label;
-  modeBtn.title = M.title + " · klik buat ganti";
+  modeBtn.title = M.title + " · click to switch";
   modeBtn.classList.toggle("auto", c.mode === "auto");
   modeBtn.classList.toggle("plan", c.mode === "plan");
   modeBtn.dataset.mode = c.mode;
@@ -916,22 +916,22 @@ function showConfig(c) {
   if (c.usage) updateUsagePill(c.usage.used, c.usage.size);
 }
 const MODES = {
-  ask: { label: "✋ Tanya dulu", title: "Nara nanya dulu sebelum klik & ngetik di situs baru", next: "auto" },
-  auto: { label: "⚡ Otomatis", title: "Nara langsung klik & ngetik tanpa nanya (tetap nanya sebelum aksi yang gak bisa dibalikin)", next: "plan" },
-  plan: { label: "📋 Rencana", title: "Nara bikin rencana dulu, baru jalan setelah lu setujuin", next: "ask" },
+  ask: { label: "✋ Ask first", title: "Nara asks before clicking or typing on a new site", next: "auto" },
+  auto: { label: "⚡ Auto", title: "Nara clicks & types automatically (still asks for sensitive actions)", next: "plan" },
+  plan: { label: "📋 Plan", title: "Nara drafts a plan first and waits for your approval", next: "ask" },
 };
 $("mode").onclick = () => port.postMessage({ type: "mode", mode: (MODES[$("mode").dataset.mode] || MODES.ask).next });
 
-// ---------- pemilih model (sederhana: nama + keterangan, effort pakai tombol) ----------
+// ---------- model picker (name + description, effort buttons) ----------
 let pk = { models: [], model: null, efforts: [], effort: null };
 const isOrch = (v) => /orchestrator/.test(v || "");
 const HINT = {
-  "claude-sonnet-5-5": "Cepat & jago buat browser · disarankan",
-  "claude-opus-5-5": "Paling pintar, buat tugas susah",
-  "gemini-4-neon": "Hemat kuota Claude",
-  "gemini-4-carbon": "Paling lambat di tes kita",
+  "claude-sonnet-5-5": "Fast & great for browser tasks · recommended",
+  "claude-opus-5-5": "Most capable, for complex tasks",
+  "gemini-4-neon": "Saves Claude quota",
+  "gemini-4-carbon": "Slowest in our tests",
 };
-const EFFORT_ID = { low: "Rendah", medium: "Sedang", high: "Tinggi", xhigh: "Maks" };
+const EFFORT_ID = { low: "Low", medium: "Medium", high: "High", xhigh: "Max" };
 const shortName = (m) => m.name.replace(/^(Gemini|Claude) /, "");
 function renderPicker() {
   const btn = $("modelBtn"), box = $("modelMenu");
@@ -956,12 +956,12 @@ function renderPicker() {
   const normal = pk.models.filter((m) => !isOrch(m.value)).sort((x, y) => order(x.value) - order(y.value));
   const orch = pk.models.filter((m) => isOrch(m.value));
   const parts = [head("Model"), ...normal.map(row)];
-  if (orch.length) parts.push(head("Orchestrator · agy bagi tugas ke beberapa agen"), ...orch.map(row));
+  if (orch.length) parts.push(head("Orchestrator · agy delegates tasks to multiple agents"), ...orch.map(row));
   const eff = document.createElement("div");
   eff.className = "meffort";
-  if (isOrch(pk.model)) eff.innerHTML = '<div class="mhead">Effort</div><small class="muted">Diatur otomatis sama Orchestrator.</small>';
+  if (isOrch(pk.model)) eff.innerHTML = '<div class="mhead">Effort</div><small class="muted">Managed automatically by Orchestrator.</small>';
   else if (pk.efforts.length) {
-    eff.innerHTML = '<div class="mhead">Seberapa dalam mikir</div><div class="seg" role="radiogroup" aria-label="Effort"></div><small class="muted">Makin tinggi makin teliti, tapi makin lambat & boros.</small>';
+    eff.innerHTML = '<div class="mhead">Reasoning effort</div><div class="seg" role="radiogroup" aria-label="Effort"></div><small class="muted">Higher is more thorough, but slower & uses more quota.</small>';
     eff.querySelector(".seg").replaceChildren(...pk.efforts.map((x) => {
       const b = document.createElement("button");
       b.type = "button"; b.textContent = EFFORT_ID[x.value] || x.name;
@@ -1003,7 +1003,7 @@ function readFile(f) {
 }
 async function addFiles(list) {
   for (const f of list) {
-    if (f.size > 20 * 1024 * 1024) { toast(`${f.name} kegedean (maks 20 MB).`, true); continue; }
+    if (f.size > 20 * 1024 * 1024) { toast(`${f.name} is too large (max 20 MB).`, true); continue; }
     files.push(await readFile(f));
   }
   renderFiles();
@@ -1016,7 +1016,7 @@ function renderFiles() {
     const c = div("chip");
     if (f.mime.startsWith("image/")) { const img = document.createElement("img"); img.src = `data:${f.mime};base64,${f.data}`; img.alt = ""; c.appendChild(img); }
     const s = document.createElement("span"); s.textContent = f.name; c.appendChild(s);
-    const x = document.createElement("button"); x.type = "button"; x.textContent = "✕"; x.setAttribute("aria-label", `Hapus ${f.name}`);
+    const x = document.createElement("button"); x.type = "button"; x.textContent = "✕"; x.setAttribute("aria-label", `Remove ${f.name}`);
     x.onclick = () => { files.splice(i, 1); renderFiles(); updateSendBtn(); };
     c.appendChild(x);
     return c;
@@ -1034,7 +1034,7 @@ $("shot").onclick = async () => {
     files.push({ name: "screenshot.jpg", mime: "image/jpeg", data: url.split(",")[1] });
     renderFiles();
     updateSendBtn();
-  } catch (e) { toast("Gak bisa screenshot tab ini: " + e.message, true); }
+  } catch (e) { toast("Cannot screenshot this tab: " + e.message, true); }
 };
 input.addEventListener("paste", (e) => {
   const imgs = [...(e.clipboardData?.files || [])];
@@ -1095,7 +1095,7 @@ form.addEventListener("submit", (e) => { e.preventDefault(); submit(input.value)
 $("stop").onclick = () => port.postMessage({ type: "stop" });
 $("new").onclick = () => port.postMessage({ type: "new" });
 $("usageBtn").onclick = () => {
-  if (busy) toast("Tunggu Nara selesai dulu", true);
+  if (busy) toast("Wait for Nara to finish first", true);
   else sendCmd("/usage");
 };
 
@@ -1106,13 +1106,12 @@ $("mic").hidden = !SR;
 $("mic").onclick = () => {
   if (rec) { rec.stop(); return; }
   rec = new SR();
-  rec.lang = navigator.language?.startsWith("en") ? "en-US" : "id-ID";
+  rec.lang = navigator.language || "en-US";
   rec.interimResults = true;
   const base = input.value ? input.value.replace(/\s*$/, " ") : "";
   rec.onresult = (e) => { input.value = base + [...e.results].map((r) => r[0].transcript).join(""); grow(); updateSendBtn(); };
   rec.onerror = (e) => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-      // Side panel gak bisa nampilin prompt izin mic → minta izinnya lewat tab sekali aja
       chrome.tabs.create({ url: chrome.runtime.getURL("mic.html") });
     } else if (e.error !== "no-speech" && e.error !== "aborted") {
       toast("Voice error: " + e.error, true);
@@ -1134,19 +1133,19 @@ function setDrawer(which) {
 
 const ago = (iso) => {
   const s = (Date.now() - new Date(iso)) / 1000;
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} mnt lalu`;
-  if (s < 86400) return `${Math.round(s / 3600)} jam lalu`;
-  if (s < 86400 * 30) return `${Math.round(s / 86400)} hari lalu`;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  if (s < 86400 * 30) return `${Math.round(s / 86400)}d ago`;
   return new Date(iso).toLocaleDateString();
 };
 function dateBucket(iso) {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const d = new Date(iso).getTime();
-  if (d >= today) return "Hari ini";
-  if (d >= today - 86400000) return "Kemarin";
-  if (d >= today - 7 * 86400000) return "7 hari terakhir";
-  return "Lebih lama";
+  if (d >= today) return "Today";
+  if (d >= today - 86400000) return "Yesterday";
+  if (d >= today - 7 * 86400000) return "Last 7 days";
+  return "Older";
 }
 
 const normPath = (p) => (p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -1161,7 +1160,7 @@ function renderHist() {
     return !q || (s.title || "").toLowerCase().includes(q) || (s.cwd || "").toLowerCase().includes(q);
   });
   const box = $("histList");
-  if (!list.length) { box.innerHTML = `<div class="muted pad">${sessions.length ? "Gak ketemu." : "Belum ada sesi."}</div>`; return; }
+  if (!list.length) { box.innerHTML = `<div class="muted pad">${sessions.length ? "No matches." : "No sessions yet."}</div>`; return; }
 
   const frag = document.createDocumentFragment();
   let lastGroup = "";
@@ -1179,12 +1178,12 @@ function renderHist() {
     b.className = "hitem";
     const fromPanel = normPath(s.cwd) === homeNorm;
     b.innerHTML = `<span class="t"></span><span class="m"><span class="tag"></span><span class="w"></span></span>`;
-    b.querySelector(".t").textContent = s.title || "(tanpa judul)";
+    b.querySelector(".t").textContent = s.title || "(untitled)";
     b.querySelector(".tag").textContent = fromPanel ? "panel" : "CLI";
     b.querySelector(".w").textContent = `${ago(s.updatedAt)}${fromPanel ? "" : " · " + (s.cwd || "").split(/[\\/]/).pop()}`;
-    b.title = `${s.cwd}\nLanjutin di terminal: agy -r ${s.sessionId}`;
+    b.title = `${s.cwd}\nContinue in terminal: agy -r ${s.sessionId}`;
     b.onclick = () => {
-      if (busy) { toast("Tunggu Nara selesai atau klik Stop dulu", true); return; }
+      if (busy) { toast("Wait for Nara to finish or click Stop first", true); return; }
       setDrawer(null);
       port.postMessage({ type: "load", id: s.sessionId, cwd: s.cwd });
     };
@@ -1193,12 +1192,12 @@ function renderHist() {
     cp.type = "button";
     cp.className = "hcopy";
     cp.textContent = "⌘";
-    cp.title = `Salin perintah terminal: agy -r ${s.sessionId}`;
-    cp.setAttribute("aria-label", `Salin perintah agy -r ${s.sessionId}`);
+    cp.title = `Copy terminal command: agy -r ${s.sessionId}`;
+    cp.setAttribute("aria-label", `Copy command agy -r ${s.sessionId}`);
     cp.onclick = (e) => {
       e.stopPropagation();
-      navigator.clipboard?.writeText(`agy -r ${s.sessionId}`).then(() => toast("Perintah terminal tersalin"))
-        .catch(() => toast("Gagal menyalin", true));
+      navigator.clipboard?.writeText(`agy -r ${s.sessionId}`).then(() => toast("Terminal command copied"))
+        .catch(() => toast("Failed to copy", true));
     };
 
     row.append(b, cp);
@@ -1217,12 +1216,12 @@ $("histFilter").addEventListener("click", (e) => {
 $("histBtn").onclick = () => {
   const open = $("hist").hidden;
   setDrawer(open ? "hist" : null);
-  if (open) { $("histList").innerHTML = '<div class="muted pad">Memuat…</div>'; port.postMessage({ type: "sessions" }); $("histQ").focus(); }
+  if (open) { $("histList").innerHTML = '<div class="muted pad">Loading…</div>'; port.postMessage({ type: "sessions" }); $("histQ").focus(); }
 };
 $("histClose").onclick = () => setDrawer(null);
 $("histQ").oninput = renderHist;
 
-// ---------- chip tab aktif ----------
+// ---------- active tab chip ----------
 $("ctxIcon").onerror = () => ($("ctxIcon").hidden = true);
 async function showCtx() {
   const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -1232,7 +1231,7 @@ async function showCtx() {
   const url = t.url || "";
   const blocked = !/^(https?|file):/.test(url) || /chromewebstore\.google\.com|chrome\.google\.com\/webstore/i.test(url);
   ctx.classList.toggle("blocked", blocked);
-  ctx.title = blocked ? "Halaman sistem browser — Nara gak bisa baca atau klik tab ini" : url;
+  ctx.title = blocked ? "Browser system page — Nara cannot read or click this tab" : url;
   $("ctxTitle").textContent = (blocked ? "⚠ " : "") + (t.title || url);
   $("ctxIcon").src = t.favIconUrl || "";
   $("ctxIcon").hidden = !t.favIconUrl;
@@ -1242,8 +1241,8 @@ chrome.tabs.onUpdated.addListener((_, i) => (i.title || i.favIconUrl || i.url) &
 chrome.windows.onFocusChanged.addListener(showCtx);
 showCtx();
 
-// ---------- Tampilan & situs terpercaya ----------
-const ACCENTS = { "Kunyit (Nara)": "#e3a21a", "Clay": "#d97757", "Biru": "#3b6fd8", "Hijau": "#2f8f5b", "Ungu": "#7c5cc4", "Pink": "#c8487f", "Abu": "#6b6a64" };
+// ---------- Appearance & always-allowed sites ----------
+const ACCENTS = { "Turmeric (Nara)": "#e3a21a", "Clay": "#d97757", "Blue": "#3b6fd8", "Green": "#2f8f5b", "Purple": "#7c5cc4", "Pink": "#c8487f", "Gray": "#6b6a64" };
 let ui = { ...UI_DEFAULT, ...JSON.parse(localStorage.agyUI2 || "{}") };
 function saveUI() { localStorage.agyUI2 = JSON.stringify(ui); applyUI(ui); renderSet(); }
 function renderSet() {
@@ -1258,7 +1257,7 @@ function renderSet() {
 function renderSites() {
   const box = $("sitesList");
   if (!trustedSites.length) {
-    box.innerHTML = '<span class="muted">Belum ada situs yang selalu diizinkan.</span>';
+    box.innerHTML = '<span class="muted">No always-allowed sites yet.</span>';
     return;
   }
   box.replaceChildren(...trustedSites.map((host) => {
@@ -1268,11 +1267,11 @@ function renderSites() {
     const x = document.createElement("button");
     x.type = "button";
     x.textContent = "✕";
-    x.setAttribute("aria-label", `Hapus izin ${host}`);
+    x.setAttribute("aria-label", `Remove permission for ${host}`);
     x.onclick = () => {
       trustedSites = trustedSites.filter((h) => h !== host);
       chrome.storage.local.set({ sites: trustedSites });
-      toast(`Izin ${host} dihapus`);
+      toast(`Removed permission for ${host}`);
     };
     chip.append(label, x);
     return chip;
@@ -1282,7 +1281,7 @@ chrome.storage.local.get("sites").then((r) => { trustedSites = r.sites || []; re
 
 $("accent").replaceChildren(...Object.entries(ACCENTS).map(([name, v]) => {
   const b = document.createElement("button");
-  b.type = "button"; b.dataset.v = v; b.style.background = v; b.title = name; b.setAttribute("aria-label", "Aksen " + name);
+  b.type = "button"; b.dataset.v = v; b.style.background = v; b.title = name; b.setAttribute("aria-label", "Accent " + name);
   b.onclick = () => { ui.accent = v; saveUI(); };
   return b;
 }));
@@ -1293,13 +1292,13 @@ $("size").oninput = (e) => { ui.size = Number(e.target.value); saveUI(); };
 $("setReset").onclick = () => { ui = { ...UI_DEFAULT }; saveUI(); };
 $("setBtn").onclick = () => setDrawer($("set").hidden ? "set" : null);
 $("setClose").onclick = () => setDrawer(null);
-// Panel lain (tab lain) ikut berubah
+// Sync appearance across other panel tabs
 addEventListener("storage", (e) => { if (e.key === "agyUI2") { ui = JSON.parse(e.newValue || "{}"); ui = { ...UI_DEFAULT, ...ui }; applyUI(ui); renderSet(); } });
 renderSet();
 
-// ---------- shortcut: prompt tersimpan, bisa dijadwalin ----------
-const EVERY = [0, 60, 1440];   // mati, tiap jam, tiap hari (menit)
-const EVERY_LABEL = { 0: "⏰ off", 60: "⏰ tiap jam", 1440: "⏰ tiap hari" };
+// ---------- shortcuts: saved prompts, optionally scheduled ----------
+const EVERY = [0, 60, 1440];   // off, hourly, daily (minutes)
+const EVERY_LABEL = { 0: "⏰ off", 60: "⏰ hourly", 1440: "⏰ daily" };
 let shortcuts = [], commands = [], scHits = [], scSel = 0, scAll = false;
 chrome.storage.local.get("shortcuts").then((r) => (shortcuts = r.shortcuts || []));
 chrome.storage.onChanged.addListener((c) => {
@@ -1316,12 +1315,12 @@ function showSc() {
   if (!scAll && !m) { $("scMenu").hidden = true; return; }
   const q = (m?.[1] || "").toLowerCase();
   const userSc = shortcuts.filter((x) => x.name.toLowerCase().includes(q))
-    .map((x) => ({ ...x, group: "Shortcut lu" }));
+    .map((x) => ({ ...x, group: "Your shortcuts" }));
   const matchedCmds = commands.filter((x) => x.name.toLowerCase().includes(q) || (x.description || "").toLowerCase().includes(q));
   const core = matchedCmds.filter((x) => x.name in CORE_CMDS)
-    .map((x) => ({ ...x, cmd: true, icon: CORE_CMDS[x.name], group: "Perintah cepat" }));
+    .map((x) => ({ ...x, cmd: true, icon: CORE_CMDS[x.name], group: "Quick commands" }));
   const skills = matchedCmds.filter((x) => !(x.name in CORE_CMDS))
-    .map((x) => ({ ...x, cmd: true, group: "Skill" }));
+    .map((x) => ({ ...x, cmd: true, group: "Skills" }));
   scHits = [...userSc, ...core, ...skills];
   scSel = Math.min(scSel, Math.max(0, scHits.length - 1));
   renderSc();
@@ -1329,7 +1328,7 @@ function showSc() {
 function renderSc() {
   const box = $("scMenu");
   box.hidden = false;
-  if (!scHits.length) { box.innerHTML = `<div class="muted pad">${shortcuts.length ? "Gak ketemu." : "Belum ada shortcut. Ketik prompt, terus + → ⭐ Simpan."}</div>`; return; }
+  if (!scHits.length) { box.innerHTML = `<div class="muted pad">${shortcuts.length ? "No matches." : "No shortcuts yet. Type a prompt, then + → ⭐ Save."}</div>`; return; }
   const frag = document.createDocumentFragment();
   let lastGroup = "";
   scHits.forEach((x, i) => {
@@ -1346,13 +1345,13 @@ function renderSc() {
     go.querySelector("b").textContent = (x.icon ? x.icon + " " : "") + "/" + x.name;
     go.querySelector("small").textContent = x.cmd ? x.description : x.text;
     go.onclick = () => useSc(x);
-    if (x.cmd) { row.append(go); frag.appendChild(row); return; }   // perintah agy: gak bisa dijadwal/dihapus
+    if (x.cmd) { row.append(go); frag.appendChild(row); return; }
     const t = document.createElement("button"); t.type = "button"; t.className = "mini" + (x.every ? " on" : "");
     t.textContent = EVERY_LABEL[x.every || 0];
-    t.title = "Jalanin otomatis sesuai jadwal (selama Chrome kebuka)";
+    t.title = "Run automatically on schedule (while Chrome is open)";
     t.onclick = (e) => { e.stopPropagation(); x.every = EVERY[(EVERY.indexOf(x.every || 0) + 1) % EVERY.length]; saveSc(); };
     const del = document.createElement("button"); del.type = "button"; del.className = "mini"; del.textContent = "✕";
-    del.setAttribute("aria-label", "Hapus shortcut " + x.name);
+    del.setAttribute("aria-label", "Delete shortcut " + x.name);
     del.onclick = (e) => { e.stopPropagation(); shortcuts = shortcuts.filter((y) => y !== x); saveSc(); };
     row.append(go, t, del);
     frag.appendChild(row);
@@ -1372,11 +1371,11 @@ function useSc(x) {
 input.addEventListener("input", () => { scAll = false; showSc(); });
 $("scSave").onclick = () => {
   const text = input.value.trim();
-  if (!text) { toast("Ketik dulu prompt-nya di kotak, baru simpan jadi shortcut.", true); return; }
+  if (!text) { toast("Type a prompt first before saving as a shortcut.", true); return; }
   const name = text.toLowerCase().replace(/[^a-z0-9\s]/g, "").split(/\s+/).filter(Boolean).slice(0, 3).join("-") || "shortcut";
   shortcuts.push({ id: Date.now().toString(36), name, text, every: 0 });
   saveSc();
-  toast(`Disimpan jadi /${name}`);
+  toast(`Saved as /${name}`);
 };
 $("scList").onclick = () => { scAll = true; input.value = ""; showSc(); updateSendBtn(); input.focus(); };
 document.addEventListener("click", (e) => { if (!e.target.closest("#scMenu, #scList")) { scAll = false; if (!/^\//.test(input.value)) $("scMenu").hidden = true; } });

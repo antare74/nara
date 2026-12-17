@@ -25,17 +25,17 @@ function render(prompt) {
   actions.replaceChildren();
 
   if (current.kind === "site") {
-    $("title").textContent = `Izinkan Nara bertindak di ${current.host}?`;
+    $("title").textContent = `Allow Nara to act on ${current.host}?`;
     $("detail").textContent = current.action === "upload_file"
-      ? `Nara mau upload file dari komputer lu ke situs ini: ${current.detail}`
+      ? `Nara wants to upload a local file to this site: ${current.detail}`
       : current.action === "javascript"
-        ? "Nara mau jalanin JavaScript di halaman ini."
-        : "Nara mau klik, ngetik, atau scroll di halaman ini. Ganti ke mode ⚡ Otomatis di panel kalau gak mau ditanya terus.";
+        ? "Nara wants to run JavaScript on this page."
+        : "Nara wants to click, type, or scroll on this page. Switch to ⚡ Auto mode in the panel to stop asking.";
 
     const choices = [
-      { label: "Izinkan aksi ini", choice: "once", primary: true },
-      ...(current.action === "upload_file" ? [] : [{ label: "Selalu izinkan di situs ini", choice: "always" }]),
-      { label: "Tolak", choice: "deny" },
+      { label: "Allow this action", choice: "once", primary: true },
+      ...(current.action === "upload_file" ? [] : [{ label: "Always allow on this site", choice: "always" }]),
+      { label: "Deny", choice: "deny" },
     ];
     for (const c of choices) {
       const b = document.createElement("button");
@@ -46,8 +46,8 @@ function render(prompt) {
       actions.appendChild(b);
     }
   } else if (current.kind === "perm") {
-    $("title").textContent = "Nara minta izin";
-    $("detail").textContent = current.title || "Konfirmasi tindakan";
+    $("title").textContent = "Nara requests permission";
+    $("detail").textContent = current.title || "Confirm action";
     for (const o of (current.options || [])) {
       const b = document.createElement("button");
       b.type = "button";

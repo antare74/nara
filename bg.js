@@ -1,22 +1,22 @@
 import { runTool, activeTab, adopt, targetTab, clearGlow, snapshot, pageContext, normalize, ACTIONS, ALWAYS_ASK } from "./tools.js";
 
 const HOST = "com.agypanel.host";
-const SYSTEM = `Kamu Nara, asisten di side panel Chrome user (mesinnya agy). Kamu ngontrol browser lewat server MCP "browser" yang punya 2 alat: look (liat) dan act (aksi). Target: beres cepat dengan langkah sesedikit mungkin.
+const SYSTEM = `You are Nara, an assistant in the user's Chrome side panel (powered by agy). You control the browser through the "browser" MCP server with 2 tools: look and act. Goal: complete tasks quickly in as few steps as possible.
 
-ATURAN:
-1. Pesan user udah berisi tab aktif + isi halamannya. Langsung kerjain dari situ; look cuma kalau isinya kurang.
-2. tabId cuma boleh dari pesan ini atau hasil alat di sesi ini. JANGAN pakai tabId/sheet dari ingatan sesi lain. Paling aman: kosongin tabId.
-3. Kerjain semua langkah yang udah jelas dalam SATU act. Hasil act udah nyertain halaman sesudahnya, jadi gak perlu look lagi buat ngecek.
-4. Isi form pakai aksi fill dengan label yang kelihatan, klik pakai teks tombol. Gak perlu ref. Contoh:
-   act {actions:[{name:"fill", fields:[{label:"Nama lengkap", value:"Budi"}, {label:"Email", value:"budi@x.id"}, {label:"Kota", value:"Bandung"}, {label:"Saya setuju", value:"true"}]}, {name:"click", text:"Daftar"}]}
-5. Google Sheets: isi sel ada di pesan / look what=sheet (alamat sel asli). Nulis pakai {name:"sheet_write", cell:"B3", rows:[["6000000"],["=B3*2"]]} (bisa banyak sel sekaligus, rumus jalan). Jangan klik-klik sel.
-6. Kalau aksi gagal, baca pesan errornya, terus coba cara lain (label lain, ref dari look). Jangan ngulang yang sama. Jangan screenshot kecuali tata letak/gambar penting.
-7. Cuma tab di grup "Nara" yang bisa disentuh. Dialog alert/confirm: aksi dialog {accept:true/false}.
+RULES:
+1. User messages already include the active tab and page summary. Act directly from it; only call look if more context is needed.
+2. Only use tabIds from the current message or tool outputs in this session. NEVER reuse tabIds/sheets from memory of other sessions. Safest default: omit tabId.
+3. Combine all clear sequential steps into ONE act call. act returns the updated page summary afterward, so no extra look is needed to verify.
+4. Fill forms using the fill action with visible labels, and click using button text (no ref required). Example:
+   act {actions:[{name:"fill", fields:[{label:"Full name", value:"Alice"}, {label:"Email", value:"alice@example.com"}, {label:"City", value:"Austin"}, {label:"I agree", value:"true"}]}, {name:"click", text:"Submit"}]}
+5. Google Sheets: cell values appear in the prompt / look what=sheet (real A1 addresses). Write using {name:"sheet_write", cell:"B3", rows:[["6000000"],["=B3*2"]]} (multi-cell + formulas supported). Do not click cells one by one.
+6. If an action fails, read the error and try a different approach (alternate label or ref from look). Do not repeat the same failing call. Avoid screenshots unless layout or visuals matter.
+7. Only tabs in the "Nara" tab group can be accessed. Handle alert/confirm dialogs with {name:"dialog", accept:true/false}.
 
-BATASAN: jangan masukin password atau data kartu/bank, jangan beli/bayar; minta user ngelakuin sendiri. Tanya dulu sebelum kirim/posting/hapus yang gak bisa dibatalin, kecuali user udah jelas nyuruh.
-Jawab pakai bahasa user, singkat.`;
+LIMITATIONS: never enter passwords or payment/card/bank details, never make purchases; ask the user to handle those themselves. Ask before irreversible submits/posts/deletions unless explicitly instructed.
+Reply concisely in the user's language.`;
 
-// Panel per tab (kayak Claude): cuma kebuka di tab tempat ikon/Alt+G ditekan + tab di grup agy.
+// Per-tab panel: only enabled on tabs where the icon/Alt+G was pressed or inside the Nara group.
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
   chrome.sidePanel.setOptions({ enabled: false });   // default: mati di semua tab
@@ -121,7 +121,7 @@ function resolvePerm(id, optionId) {
   perms.delete(id);
   const opt = opts.find((o) => o.optionId === optionId);
   send({ jsonrpc: "2.0", id, result: { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } } });
-  emit({ type: "perm_done", id, label: opt?.name || (optionId ? "Diizinkan" : "Ditolak") });
+  emit({ type: "perm_done", id, label: opt?.name || (optionId ? "Allowed" : "Denied") });
   clearPrompt("p" + id);
 }
 function resolveSite(id, choice) {
@@ -177,12 +177,12 @@ function connect({ silent = false } = {}) {
       else if (m.t === "error") emit({ type: "error", text: m.text });
     });
     port.onDisconnect.addListener(() => {
-      const err = chrome.runtime.lastError?.message || "Native host putus.";
+      const err = chrome.runtime.lastError?.message || "Native host disconnected.";
       const reason = classifyErr(err);
       const detail = hostStatus?.text || err;
       setConn({ state: "blocked", reason, detail });
       if (!silent && history.length > 0) {
-        emit({ type: "error", text: reason === "no_host" ? "Native host belum terpasang. Jalankan nara-host setup (atau setup.sh / setup.ps1)." : detail, reconnect: true });
+        emit({ type: "error", text: reason === "no_host" ? "Native host is not registered. Run nara-host setup (or setup.sh / setup.ps1)." : detail, reconnect: true });
       }
       reject(new Error(detail));
       for (const r of pending.values()) r({ error: { message: detail } });
@@ -266,8 +266,8 @@ function onAcp(m) {
     const u = m.params.update;
     const c = u.content || {};
     switch (u.sessionUpdate) {
-      case "user_message_chunk":   // muncul pas muter ulang sesi lama
-        emit({ type: "user_chunk", id: chunkId(u, "u"), text: c.text || "", file: c.type === "image" ? "gambar" : c.resource?.uri?.split(/[\\/]/).pop() });
+      case "user_message_chunk":   // replayed when loading an older session
+        emit({ type: "user_chunk", id: chunkId(u, "u"), text: c.text || "", file: c.type === "image" ? "image" : c.resource?.uri?.split(/[\\/]/).pop() });
         break;
       case "agent_message_chunk": if (c.text) emit({ type: "chunk", id: chunkId(u, "m"), text: c.text }); break;
       case "agent_thought_chunk": if (c.text) emit({ type: "thought", id: chunkId(u, "t"), text: c.text }); break;
@@ -344,15 +344,15 @@ async function executeBrowserTool(id, name, args) {
     acts = acts.filter((x) => x.name);
     if (!acts.length) {
       return { content: [{ type: "text", text:
-        'act butuh minimal 1 aksi. Format: {"actions":[{"name":"fill","fields":[{"label":"Nama","value":"Budi"}]},{"name":"click","text":"Kirim"}]}' }], isError: true };
+        'act requires at least 1 action. Format: {"actions":[{"name":"fill","fields":[{"label":"Name","value":"Alice"}]},{"name":"click","text":"Submit"}]}' }], isError: true };
     }
     for (const [i, x] of acts.entries()) {
       const r = await guarded(`${id}.${i}`, x.name, { ...tabId, ...(x.args || {}) });
       out.push(`${i + 1}. ${x.name}: ${r.content.filter((c) => c.type === "text").map((c) => c.text).join(" ")}`);
-      if (r.isError) { failed = true; out.push("(berhenti di sini)"); break; }
+      if (r.isError) { failed = true; out.push("(stopped here)"); break; }
     }
     const after = await snapshot(tabId);
-    result = { content: [{ type: "text", text: (out.join("\n") || "Gak ada aksi.") + after }], ...(failed ? { isError: true } : {}) };
+    result = { content: [{ type: "text", text: (out.join("\n") || "No actions executed.") + after }], ...(failed ? { isError: true } : {}) };
   } else result = await guarded(id, name, args);
   return result;
 }
@@ -379,7 +379,7 @@ async function guarded(id, name, args) {
       clearPrompt(key);
       emit({ type: "site_done", id: key, choice });
       if (choice === "always") await chrome.storage.local.set({ sites: [...new Set([...sites, host])] });
-      if (choice === "deny") return { content: [{ type: "text", text: `User nolak aksi di ${host}. Jangan ulangi; tanya user.` }], isError: true };
+      if (choice === "deny") return { content: [{ type: "text", text: `User denied action on ${host}. Do not retry; ask the user.` }], isError: true };
     }
   }
   return runTool(name, args);
@@ -401,9 +401,9 @@ async function prompt(text, files = []) {
     const sid = await ensureSession();
     const tab = await activeTab();
     if (tab) await adopt(tab.id).catch(() => {});
-    const ctx = tab ? `[Tab aktif (udah masuk grup Nara): "${tab.title}" — ${tab.url} (tabId ${tab.id})]\n${await pageContext(tab)}\n` : "";
-    // Slash command (/usage, /plan, skill) cuma dikenalin agy kalau pesannya polos: tanpa info tab
-    const blocks = [{ type: "text", text: text.startsWith("/") ? text : ctx + (text || "(lihat lampiran)") }];
+    const ctx = tab ? `[Active tab (in Nara group): "${tab.title}" — ${tab.url} (tabId ${tab.id})]\n${await pageContext(tab)}\n` : "";
+    // Slash commands (/usage, /plan, skills) must be sent plain without tab context prefix
+    const blocks = [{ type: "text", text: text.startsWith("/") ? text : ctx + (text || "(see attachments)") }];
     const r = await rpc("session/prompt", { sessionId: sid, prompt: [...blocks, ...files.map(fileBlock)] });
     emit({ type: "done", stopReason: r.stopReason });
   } catch (e) {
@@ -456,7 +456,7 @@ async function loadSession(id, cwd) {
     await applyCfg(id, r.configOptions);
     emit({ type: "loaded", id });
   } catch (e) {
-    emit({ type: "error", text: "Gagal buka sesi: " + e.message });
+    emit({ type: "error", text: "Failed to load session: " + e.message });
   } finally {
     setBusy(false);
   }
@@ -535,7 +535,7 @@ chrome.storage.onChanged.addListener((c) => { if (c.shortcuts) syncAlarms(); });
 chrome.alarms.onAlarm.addListener(async (al) => {
   const { shortcuts = [] } = await chrome.storage.local.get("shortcuts");
   const sc = shortcuts.find((x) => "sc:" + x.id === al.name);
-  if (!sc || busy) return;   // ponytail: kalau agy lagi kerja, jadwal kali ini dilewatin
+  if (!sc || busy) return;   // skip scheduled run if agy is busy
   reset();
-  prompt(`[Tugas terjadwal "${sc.name}"] ${sc.text}`);
+  prompt(`[Scheduled task "${sc.name}"] ${sc.text}`);
 });

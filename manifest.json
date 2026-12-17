@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Nara",
   "version": "0.9.0",
-  "description": "Nara: asisten AI di side panel Chrome yang bisa baca halaman, klik, ngetik, dan nyambung ke agy di terminal.",
+  "description": "Nara: Chrome side-panel AI assistant powered by your local Antigravity CLI (agy).",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwpzDFs/91BPuSyoQkpXpmOiMhhxsmfpJEO9HCmIL34SWRAb97wsPhK6uJTIKkl4ZBvDL2yZnk6YZDZzfwgM5I0uURhb6I71A9FIMaApyjXBZdUDlUre/pQDU0j5Z6Ycait/uxfsalCxWRvcwBO95t+MG3asAmyV3lYbQj9GR/vlIifmkQMPWCZNQORuGNVMOQnD9qXQ1kcPsqEW8gmpqO/V3IJ5+fxzK5cahniB5EnUh/C1Z8t7pTnwj05M1KbyujUDCIaTG0FisDY71Qi8xpGNnEGKOlBHG3Yo6dYXJQeyJjad18pzWI3OVoBQx6Nm7I3nGMCCS15CNVuRJ44cktQIDAQAB",
   "permissions": [
     "sidePanel",

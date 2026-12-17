@@ -6,7 +6,7 @@ use crate::ipc;
 fn tab_prop() -> Value {
     json!({
         "type": "integer",
-        "description": "ID tab. Kosongin = tab yang lagi aktif."
+        "description": "Target tab ID. Omit to use the active tab in the Nara group."
     })
 }
 
@@ -33,7 +33,7 @@ pub fn tools_schema() -> Value {
     json!([
         tool(
             "look",
-            "Liat browser. what: page (elemen interaktif yang kelihatan + ref [eN], default) | all (seluruh halaman) | find (cari elemen, isi query) | text (teks halaman) | screenshot | sheet (isi sel Google Sheets: sheet?, range?) | tabs (tab di grup Nara) | console | network (pattern? = filter regex).",
+            "Inspect browser. what: page (visible interactive elements + [eN] refs, default) | all (entire page) | find (search elements by query) | text (page text) | screenshot | sheet (Google Sheets cells: sheet?, range?) | tabs (tabs in Nara group) | console | network (pattern? = regex filter).",
             json!({
                 "what": {
                     "type": "string",
@@ -48,7 +48,7 @@ pub fn tools_schema() -> Value {
         ),
         tool(
             "act",
-            "Jalanin aksi berurutan (berhenti di yang gagal); hasilnya + ringkasan halaman sesudahnya. Gabungin semua langkah yang udah jelas dalam satu panggilan. Tiap aksi: name + argumen yang dipakai aja. fill {fields:[{label,value}]} isi form pakai label · click {text | ref | x,y; button?, count?} · type {text; field? | ref?} · key {keys:'Enter' / 'ctrl+a Backspace'} · form_input {field | ref, value} (select/checkbox) · hover {text|ref} · drag {ref|x,y → to_ref|to_x,to_y} · scroll {direction, amount?} · navigate {url | 'back' | 'forward'} · new_tab {url} · switch_tab / close_tab {tabId} · sheet_write {cell, rows} (Google Sheets, rows = baris berisi nilai) · upload_file {ref, paths} · dialog {accept} · javascript {code} · wait {seconds}. Contoh: actions=[{name:'fill', fields:[{label:'Email', value:'a@b.id'}]}, {name:'click', text:'Kirim'}]",
+            "Run sequential browser actions (stops on first error); returns action results + updated page summary. Batch all obvious steps in a single call. Each action needs name + only relevant args: fill {fields:[{label,value}]} fill form by label · click {text | ref | x,y; button?, count?} · type {text; field? | ref?} · key {keys:'Enter' / 'ctrl+a Backspace'} · form_input {field | ref, value} (select/checkbox) · hover {text|ref} · drag {ref|x,y -> to_ref|to_x,to_y} · scroll {direction, amount?} · navigate {url | 'back' | 'forward'} · new_tab {url} · switch_tab / close_tab {tabId} · sheet_write {cell, rows} (Google Sheets, rows = 2D array) · upload_file {ref, paths} · dialog {accept} · javascript {code} · wait {seconds}. Example: actions=[{name:'fill', fields:[{label:'Email', value:'a@b.io'}]}, {name:'click', text:'Submit'}]",
             json!({
                 "actions": {
                     "type": "array",
@@ -125,7 +125,7 @@ fn call_browser(name: &str, args: Value) -> Value {
         Ok(conn) => conn,
         Err(e) => {
             return json!({
-                "content": [{"type": "text", "text": format!("Gak nyambung ke Chrome: {e}")}],
+                "content": [{"type": "text", "text": format!("Not connected to Chrome: {e}")}],
                 "isError": true
             });
         }
@@ -143,7 +143,7 @@ fn call_browser(name: &str, args: Value) -> Value {
 
     let Ok(raw) = serde_json::to_string(&payload) else {
         return json!({
-            "content": [{"type": "text", "text": "Payload tidak valid."}],
+            "content": [{"type": "text", "text": "Invalid payload."}],
             "isError": true
         });
     };
@@ -153,7 +153,7 @@ fn call_browser(name: &str, args: Value) -> Value {
         || writer.flush().is_err()
     {
         return json!({
-            "content": [{"type": "text", "text": "Extension gak ngejawab."}],
+            "content": [{"type": "text", "text": "Extension did not respond."}],
             "isError": true
         });
     }
@@ -162,12 +162,12 @@ fn call_browser(name: &str, args: Value) -> Value {
     let mut line = String::new();
     match br.read_line(&mut line) {
         Ok(0) | Err(_) => json!({
-            "content": [{"type": "text", "text": "Extension gak ngejawab."}],
+            "content": [{"type": "text", "text": "Extension did not respond."}],
             "isError": true
         }),
         Ok(_) => serde_json::from_str(line.trim()).unwrap_or_else(|_| {
             json!({
-                "content": [{"type": "text", "text": "Respon extension tidak valid."}],
+                "content": [{"type": "text", "text": "Invalid extension response."}],
                 "isError": true
             })
         }),

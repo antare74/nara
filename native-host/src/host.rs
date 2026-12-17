@@ -20,7 +20,7 @@ fn send_msg(out: &Mutex<Stdout>, val: &Value) {
     if data.len() > MAX_NATIVE_BYTES {
         data = serde_json::to_vec(&json!({
             "t": "error",
-            "text": "pesan agy kegedean (>1MB), dibuang"
+            "text": "agy message too large (>1MB), dropped"
         }))
         .unwrap_or_else(|_| b"{}".to_vec());
     }
@@ -104,7 +104,7 @@ pub fn run() -> i32 {
             &json!({
                 "t": "status",
                 "code": "no_agy",
-                "text": "Antigravity CLI (agy) belum terpasang."
+                "text": "Antigravity CLI (agy) is not installed."
             }),
         );
         return 0;
@@ -116,7 +116,7 @@ pub fn run() -> i32 {
             &json!({
                 "t": "status",
                 "code": "need_login",
-                "text": "Akun Antigravity (agy) belum login."
+                "text": "Antigravity CLI (agy) is not signed in."
             }),
         );
         return 0;
@@ -126,7 +126,7 @@ pub fn run() -> i32 {
     if let Err(e) = fs::create_dir_all(&state_dir) {
         send_msg(
             &out,
-            &json!({"t": "error", "text": format!("Gagal bikin folder state: {e}")}),
+            &json!({"t": "error", "text": format!("Failed to create state directory: {e}")}),
         );
         return 1;
     }
@@ -161,7 +161,7 @@ pub fn run() -> i32 {
         Err(e) => {
             send_msg(
                 &out,
-                &json!({"t": "error", "text": format!("Gagal buka IPC host: {e}")}),
+                &json!({"t": "error", "text": format!("Failed to start host IPC: {e}")}),
             );
             return 1;
         }
@@ -188,7 +188,7 @@ pub fn run() -> i32 {
         Err(e) => {
             send_msg(
                 &out,
-                &json!({"t": "error", "text": format!("Gagal jalanin agy acp: {e}")}),
+                &json!({"t": "error", "text": format!("Failed to start agy acp: {e}")}),
             );
             return 1;
         }
@@ -231,7 +231,7 @@ pub fn run() -> i32 {
             &out_pump,
             &json!({
                 "t": "error",
-                "text": format!("agy berhenti (exit {code_str}). Cek {log_display}")
+                "text": format!("agy exited (code {code_str}). Check {log_display}")
             }),
         );
     });

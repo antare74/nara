@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Native host agy Panel.
+"""Native host for Nara (agy Panel).
 
 Chrome  <-(native messaging)->  host  <-(stdio JSON-RPC)->  `agy acp`
                                   ^
-                                  └─(unix socket)─ browser_mcp.py  (dijalanin agy sebagai MCP server)
+                                  └─(unix socket / tcp)─ browser_mcp.py  (run by agy as an MCP server)
 
-Pesan ke/dari extension:
-  ext -> host : {"t":"acp","msg":{...}}          diterusin ke stdin agy
+Messages to/from extension:
+  ext -> host : {"t":"acp","msg":{...}}          forwarded to agy stdin
                 {"t":"tool_result","id":..,"result":{...}}
-  host -> ext : {"t":"ready","mcp":{...}}        sekali, setelah agy & socket siap
-                {"t":"acp","msg":{...}}          baris dari stdout agy
+  host -> ext : {"t":"ready","mcp":{...}}        once, after agy & socket are ready
+                {"t":"acp","msg":{...}}          lines from agy stdout
                 {"t":"tool","id":..,"name":..,"args":{...}}
                 {"t":"error","text":..}
-Host mati sendiri kalau Chrome nutup port (stdin EOF) → agy ikut dimatiin.
+Host exits when Chrome closes the port (stdin EOF) -> agy is terminated too.
 """
 import hmac, json, os, secrets, shutil, socket, struct, subprocess, sys, threading
 
@@ -26,8 +26,8 @@ out_lock = threading.Lock()
 
 def send(obj):
     data = json.dumps(obj).encode()
-    if len(data) > 1_000_000:  # batas Chrome buat host -> extension
-        data = json.dumps({"t": "error", "text": "pesan agy kegedean (>1MB), dibuang"}).encode()
+    if len(data) > 1_000_000:  # Chrome native messaging host -> extension limit
+        data = json.dumps({"t": "error", "text": "agy message too large (>1MB), dropped"}).encode()
     with out_lock:
         sys.stdout.buffer.write(struct.pack("<I", len(data)) + data)
         sys.stdout.buffer.flush()
@@ -174,10 +174,10 @@ def main():
 
     agy = find_agy()
     if not agy:
-        send({"t": "status", "code": "no_agy", "text": "Antigravity CLI (agy) belum terpasang."})
+        send({"t": "status", "code": "no_agy", "text": "Antigravity CLI (agy) is not installed."})
         return
     if not check_login(agy):
-        send({"t": "status", "code": "need_login", "text": "Akun Antigravity (agy) belum login."})
+        send({"t": "status", "code": "need_login", "text": "Antigravity CLI (agy) is not signed in."})
         return
     os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
     endpoint, srv = start_server(STATE_DIR)
@@ -196,7 +196,7 @@ def main():
                     msg = json.loads(line)
                 except ValueError:
                     continue
-                # Panel gak butuh isi gambar/file pas muter ulang sesi; dibuang biar gak lewat batas 1MB Chrome
+                # Panel doesn't need raw image/file payloads during session replay; strip to stay under Chrome's 1MB limit
                 c = (msg.get("params") or {}).get("update", {}).get("content")
                 if isinstance(c, dict):
                     c.pop("data", None)
@@ -204,7 +204,7 @@ def main():
                         c["resource"].pop("blob", None)
                         c["resource"].pop("text", None)
                 send({"t": "acp", "msg": msg})
-        send({"t": "error", "text": f"agy berhenti (exit {proc.wait()}). Cek {log_path}"})
+        send({"t": "error", "text": f"agy exited (code {proc.wait()}). Check {log_path}"})
 
     threading.Thread(target=pump_agy, daemon=True).start()
     send({"t": "ready", "cwd": os.path.expanduser("~"), "mcp": {
