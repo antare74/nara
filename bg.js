@@ -36,6 +36,10 @@ const perms = new Map();        // id permintaan izin agy -> true
 const siteAsk = new Map();      // id permintaan izin situs -> resolve
 const hidden = new Set();       // toolCallId yang gak perlu ditampilin
 const panels = new Set();
+const panelState = new Map();   // port -> { visible, focused }
+const confirmPorts = new Set();
+const pendingPrompts = new Map(); // key -> { kind: "site" | "perm", ... }
+let confirmWinId = null;
 let history = [];
 let cfg = { mode: "ask",   // "ask" (tanya dulu) | "auto" (langsung jalan) | "plan" (bikin rencana dulu)
   model: null, models: [], effort: null, efforts: [], commands: [], usage: null };
@@ -56,6 +60,86 @@ function setConn(next, force = false) {
   conn = next;
   if (changed) emitConn();
 }
+function updateBadge() {
+  const n = pendingPrompts.size;
+  chrome.action.setBadgeText({ text: n > 0 ? "!" : "" }).catch(() => {});
+  if (n > 0) chrome.action.setBadgeBackgroundColor({ color: "#e3a21a" }).catch(() => {});
+}
+async function isPanelInView() {
+  const hasVisible = [...panelState.values()].some((s) => s.visible);
+  if (!hasVisible) return false;
+  const win = await chrome.windows.getLastFocused().catch(() => null);
+  return Boolean(win?.focused);
+}
+function pushConfirmPrompt() {
+  const next = pendingPrompts.values().next().value || null;
+  for (const cp of confirmPorts) cp.postMessage({ type: "prompt", prompt: next });
+  if (!next && confirmWinId != null) {
+    const id = confirmWinId;
+    confirmWinId = null;
+    chrome.windows.remove(id).catch(() => {});
+  }
+}
+async function notifyPrompt(key, promptObj) {
+  pendingPrompts.set(key, promptObj);
+  updateBadge();
+  pushConfirmPrompt();
+  if (await isPanelInView()) return;
+
+  if (confirmWinId != null) {
+    const focused = await chrome.windows.update(confirmWinId, { focused: true }).then(() => true, () => false);
+    if (focused) return;
+    confirmWinId = null;
+  }
+
+  const w = 420, h = 300;
+  const lastWin = await chrome.windows.getLastFocused().catch(() => null);
+  const pos = (lastWin && lastWin.width && lastWin.height)
+    ? {
+      left: Math.round((lastWin.left || 0) + Math.max(0, (lastWin.width - w) / 2)),
+      top: Math.round((lastWin.top || 0) + Math.max(0, (lastWin.height - h) / 2)),
+    }
+    : {};
+  const created = await chrome.windows.create({
+    url: chrome.runtime.getURL("confirm.html"),
+    type: "popup",
+    focused: true,
+    width: w,
+    height: h,
+    ...pos,
+  }).catch(() => null);
+  confirmWinId = created?.id ?? null;
+}
+function clearPrompt(key) {
+  pendingPrompts.delete(key);
+  updateBadge();
+  pushConfirmPrompt();
+}
+function resolvePerm(id, optionId) {
+  const opts = perms.get(id);
+  if (!opts) return;
+  perms.delete(id);
+  const opt = opts.find((o) => o.optionId === optionId);
+  send({ jsonrpc: "2.0", id, result: { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } } });
+  emit({ type: "perm_done", id, label: opt?.name || (optionId ? "Diizinkan" : "Ditolak") });
+  clearPrompt("p" + id);
+}
+function resolveSite(id, choice) {
+  const resolve = siteAsk.get(id);
+  if (!resolve) return;
+  siteAsk.delete(id);
+  resolve(choice || "deny");
+  clearPrompt(id);
+}
+chrome.windows.onRemoved.addListener((winId) => {
+  if (winId !== confirmWinId) return;
+  confirmWinId = null;
+  const hasVisible = [...panelState.values()].some((s) => s.visible);
+  if (!hasVisible) {
+    for (const id of [...siteAsk.keys()]) resolveSite(id, "deny");
+    for (const id of [...perms.keys()]) resolvePerm(id, null);
+  }
+});
 function resetActiveMsg() { activeKind = null; activeMsgId = null; }
 function chunkId(u, kind) {
   if (u.messageId) {
@@ -231,7 +315,9 @@ function onAcp(m) {
     const options = m.params.options || [];
     perms.set(m.id, options);
     const tc = m.params.toolCall || m.params.subject?.toolCall || {};
-    emit({ type: "perm", id: m.id, title: m.params.title || tc.title || toolView(tc).name, options });
+    const title = m.params.title || tc.title || toolView(tc).name;
+    emit({ type: "perm", id: m.id, title, options });
+    notifyPrompt("p" + m.id, { kind: "perm", id: m.id, title, options });
   } else if (m.id !== undefined && m.method) {
     send({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not supported" } });
   }
@@ -284,9 +370,13 @@ async function guarded(id, name, args) {
     const host = tab?.url ? new URL(tab.url).host : "";
     const { sites = [] } = await chrome.storage.local.get("sites");
     if (host && (ALWAYS_ASK.has(name) || !sites.includes(host))) {
+      if (tab?.id) chrome.sidePanel.setOptions({ tabId: tab.id, path: "panel.html", enabled: true }).catch(() => {});
       const key = `s${id}`;
-      emit({ type: "site", id: key, host, action: name, detail: name === "upload_file" ? (args.paths || []).join(", ") : "" });
+      const detail = name === "upload_file" ? (args.paths || []).join(", ") : "";
+      emit({ type: "site", id: key, host, action: name, detail });
+      notifyPrompt(key, { kind: "site", id: key, host, action: name, detail });
       const choice = await new Promise((r) => siteAsk.set(key, r));
+      clearPrompt(key);
       emit({ type: "site_done", id: key, choice });
       if (choice === "always") await chrome.storage.local.set({ sites: [...new Set([...sites, host])] });
       if (choice === "deny") return { content: [{ type: "text", text: `User nolak aksi di ${host}. Jangan ulangi; tanya user.` }], isError: true };
@@ -325,13 +415,11 @@ async function prompt(text, files = []) {
 
 function stop() {
   if (sessionId && port) send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId } });
-  for (const id of perms.keys()) {
-    send({ jsonrpc: "2.0", id, result: { outcome: { outcome: "cancelled" } } });
-    emit({ type: "perm_done", id, label: "Dibatalkan" });
-  }
-  perms.clear();
-  for (const r of siteAsk.values()) r("deny");
-  siteAsk.clear();
+  for (const id of [...perms.keys()]) resolvePerm(id, null);
+  for (const id of [...siteAsk.keys()]) resolveSite(id, "deny");
+  pendingPrompts.clear();
+  updateBadge();
+  pushConfirmPrompt();
 }
 
 function reset() {
@@ -375,8 +463,19 @@ async function loadSession(id, cwd) {
 }
 
 chrome.runtime.onConnect.addListener((p) => {
+  if (p.name === "confirm") {
+    confirmPorts.add(p);
+    p.postMessage({ type: "prompt", prompt: pendingPrompts.values().next().value || null });
+    p.onDisconnect.addListener(() => confirmPorts.delete(p));
+    p.onMessage.addListener((m) => {
+      if (m.type === "perm") resolvePerm(m.id, m.optionId);
+      else if (m.type === "site") resolveSite(m.id, m.choice);
+    });
+    return;
+  }
   if (p.name !== "panel") return;
   panels.add(p);
+  panelState.set(p, { visible: true, focused: false });
   p.postMessage({ type: "replay", events: history, busy });
   p.postMessage({ type: "conn", ...conn });
   // Daftar model & effort baru ketahuan dari sesi agy, jadi sesi langsung disiapin pas panel kebuka
@@ -386,10 +485,11 @@ chrome.runtime.onConnect.addListener((p) => {
       ensureSession().catch(() => {});
     }
   });
-  p.onDisconnect.addListener(() => panels.delete(p));
+  p.onDisconnect.addListener(() => { panels.delete(p); panelState.delete(p); });
   p.onMessage.addListener(async (m) => {
     await cfgReady;
     switch (m.type) {
+      case "panel_state": panelState.set(p, { visible: !!m.visible, focused: !!m.focused }); break;
       case "send": if (conn.state === "ready" && !busy && (m.text.trim() || m.files?.length)) prompt(m.text.trim(), m.files || []); break;
       case "stop": stop(); break;
       case "new": reset(); emitCfg(); break;
@@ -418,16 +518,8 @@ chrome.runtime.onConnect.addListener((p) => {
         emitCfg();
         break;
       }
-      case "perm": {
-        const opts = perms.get(m.id);
-        if (!opts) break;
-        perms.delete(m.id);
-        const opt = opts.find((o) => o.optionId === m.optionId);
-        send({ jsonrpc: "2.0", id: m.id, result: { outcome: m.optionId ? { outcome: "selected", optionId: m.optionId } : { outcome: "cancelled" } } });
-        emit({ type: "perm_done", id: m.id, label: opt?.name || (m.optionId ? "Diizinkan" : "Ditolak") });
-        break;
-      }
-      case "site": siteAsk.get(m.id)?.(m.choice); siteAsk.delete(m.id); break;
+      case "perm": resolvePerm(m.id, m.optionId); break;
+      case "site": resolveSite(m.id, m.choice); break;
     }
   });
 });

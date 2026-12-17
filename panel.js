@@ -1,6 +1,15 @@
 const $ = (id) => document.getElementById(id);
 const log = $("log"), input = $("input"), form = $("form");
 const port = chrome.runtime.connect({ name: "panel" });
+function sendPanelState() {
+  try {
+    port.postMessage({ type: "panel_state", visible: !document.hidden, focused: document.hasFocus() });
+  } catch {}
+}
+sendPanelState();
+window.addEventListener("focus", sendPanelState);
+window.addEventListener("blur", sendPanelState);
+document.addEventListener("visibilitychange", sendPanelState);
 const agentMsgs = new Map(), userMsgs = new Map(), thoughts = new Map(), tools = new Map(), cards = new Map();
 const dirtyMsgs = new Set();
 let busy = false, replaying = false, files = [], sessions = [], home = "", curSession = null;

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Izin Nara</title>
+<link rel="stylesheet" href="panel.css">
+<script src="theme.js"></script>
+<style>
+  body {
+    padding: 14px;
+    justify-content: center;
+    background: var(--bg);
+  }
+  .confirm-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: auto 0;
+  }
+  .confirm-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: .88em;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .confirm-head .mark {
+    width: 15px;
+    height: 15px;
+    color: var(--accent);
+    flex: none;
+  }
+  .confirm-card {
+    box-shadow: var(--shadow);
+  }
+  .confirm-hint {
+    text-align: center;
+    font-size: .78em;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+  <div class="confirm-wrap">
+    <div class="confirm-head">
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5c.6 5.6 4.9 9.9 10.5 10.5-5.6.6-9.9 4.9-10.5 10.5C11.4 16.9 7.1 12.6 1.5 12 7.1 11.4 11.4 7.1 12 1.5z" fill="currentColor"/></svg>
+      <span>Nara · Konfirmasi Izin</span>
+    </div>
+    <div class="card confirm-card">
+      <div class="q" id="title">Nara minta izin</div>
+      <div class="d" id="detail">Memuat detail…</div>
+      <div class="row" id="actions"></div>
+    </div>
+    <div class="confirm-hint">Enter = Izinkan · Esc = Tolak</div>
+  </div>
+  <script src="confirm.js"></script>
+</body>
+</html>

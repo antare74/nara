@@ -27,6 +27,7 @@ jobs:
       - run: |
           node --check bg.js
           node --check panel.js
+          node --check confirm.js
           node --check tools.js
           node --check theme.js
           node --check mic.js
