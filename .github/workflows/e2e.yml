@@ -25,9 +25,10 @@ jobs:
         run: cargo build --release --manifest-path native-host/Cargo.toml
 
       - name: Install E2E test dependencies
+        working-directory: tests
         run: |
-          npm --prefix tests install
-          npx --prefix tests puppeteer browsers install chrome
+          npm install
+          npx puppeteer browsers install chrome
 
       - name: Run Chrome + nara-host E2E
         run: node tests/e2e.mjs

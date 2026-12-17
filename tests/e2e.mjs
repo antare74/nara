@@ -27,7 +27,8 @@ if (!fs.existsSync(HOST_BIN)) {
 const ARTIFACTS = path.join(HERE, "artifacts");
 fs.mkdirSync(ARTIFACTS, { recursive: true });
 
-const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "nara-e2e-"));
+const tmpBase = IS_WIN ? os.tmpdir() : "/tmp";
+const tmpRoot = fs.mkdtempSync(path.join(tmpBase, "ne2e-"));
 const testHome = path.join(tmpRoot, "home");
 const userDataDir = path.join(tmpRoot, "chrome-profile");
 const mockBin = path.join(testHome, ".local", "bin");
@@ -82,6 +83,7 @@ if (!IS_WIN) {
 }
 
 let browser = null;
+let page = null;
 try {
   // 1. Run nara-host setup in "ok" mode
   setMode("ok");
@@ -120,7 +122,7 @@ try {
     ],
   });
 
-  const page = await browser.newPage();
+  page = await browser.newPage();
   await page.setViewport({ width: 420, height: 740 });
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
@@ -177,6 +179,15 @@ try {
 
   assert.equal(pageErrors.length, 0, `Uncaught page errors: ${pageErrors.join("; ")}`);
   console.log("ALL E2E CHECKS PASSED!");
+} catch (err) {
+  if (page) {
+    try {
+      await page.screenshot({ path: path.join(ARTIFACTS, "debug-error.png") });
+      const gateText = await page.evaluate(() => document.querySelector("#setupGate")?.innerText || "");
+      console.error("E2E FAILURE GATE TEXT:\n" + gateText);
+    } catch {}
+  }
+  throw err;
 } finally {
   if (browser) {
     await browser.close().catch(() => {});

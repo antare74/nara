@@ -228,8 +228,12 @@ function connect({ silent = false } = {}) {
   return ready;
 }
 
-const send = (msg) => port.postMessage({ t: "acp", msg });
+const send = (msg) => {
+  if (!port) throw new Error(hostStatus?.text || "Native host disconnected.");
+  port.postMessage({ t: "acp", msg });
+};
 function rpc(method, params) {
+  if (!port) return Promise.reject(new Error(hostStatus?.text || "Native host disconnected."));
   const id = rid++;
   send({ jsonrpc: "2.0", id, method, params });
   return new Promise((r) => pending.set(id, r)).then((m) => {
@@ -289,10 +293,11 @@ async function ensureSession({ silent = false } = {}) {
       setConn({ state: "ready", reason: null, detail: "" }, true);
       return sessionId;
     } catch (e) {
+      const detail = hostStatus?.text || e.message;
       resetPort();
-      for (const r of pending.values()) r({ error: { message: e.message } });
+      for (const r of pending.values()) r({ error: { message: detail } });
       pending.clear();
-      setConn({ state: "blocked", reason: classifyErr(e.message), detail: e.message }, true);
+      setConn({ state: "blocked", reason: classifyErr(detail), detail }, true);
       throw e;
     }
   })().finally(() => (creating = null)));
